@@ -1,5 +1,5 @@
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -52,17 +52,29 @@ def load_settings(env_file: Path = ENV_FILE) -> Settings:
     """Load and validate settings; raise one ConfigError listing every problem found."""
     # `_env_file` is a real pydantic-settings argument that pyright can't see in its signature.
     raw = _EnvironmentSettings(_env_file=env_file)  # pyright: ignore[reportCallIssue]
+    api_keys = MappingProxyType(raw.present_keys())
     problems: list[str] = []
     default = _collect(problems, lambda: _parse_default(raw.feedgap_default_model))
     overrides = _collect(problems, lambda: parse_role_overrides(_all_variables(env_file)))
     if problems or default is None or overrides is None:
-        raise ConfigError(*problems)
+        raise _without_keys(problems, api_keys)
     models = resolve_models(default, overrides)
-    api_keys = MappingProxyType(raw.present_keys())
     key_problems = missing_key_problems(default, models, api_keys)
     if key_problems:
-        raise ConfigError(*key_problems)
+        raise _without_keys(key_problems, api_keys)
     return Settings(default_model=default, models=models, api_keys=api_keys)
+
+
+def _without_keys(problems: Sequence[str], api_keys: Mapping[str, SecretStr]) -> ConfigError:
+    """Build the error with every configured key value hidden, in case one was pasted elsewhere."""
+    secrets = [key.get_secret_value() for key in api_keys.values()]
+    return ConfigError(*(_hide(problem, secrets) for problem in problems))
+
+
+def _hide(text: str, secrets: Sequence[str]) -> str:
+    for secret in secrets:
+        text = text.replace(secret, "[hidden key]")
+    return text
 
 
 def _parse_default(value: str) -> ModelRef:

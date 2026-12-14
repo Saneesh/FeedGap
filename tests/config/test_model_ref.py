@@ -33,3 +33,19 @@ def test_malformed_reference_is_rejected(value: str) -> None:
     message = str(excinfo.value)
     assert SETTING in message
     assert "<provider>:<model-id>" in message
+
+
+@pytest.mark.parametrize("provider", ["groq", "openai", "anthropic", "google"])
+def test_supported_provider_is_accepted(provider: str) -> None:
+    assert parse_model_ref(f"{provider}:some-model", SETTING).provider == provider
+
+
+@pytest.mark.parametrize("value", ["acme:some-model", "Groq:some-model"])
+def test_unsupported_provider_is_rejected_with_supported_list(value: str) -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        parse_model_ref(value, SETTING)
+
+    message = str(excinfo.value)
+    assert SETTING in message
+    for provider in ("groq", "openai", "anthropic", "google"):
+        assert provider in message

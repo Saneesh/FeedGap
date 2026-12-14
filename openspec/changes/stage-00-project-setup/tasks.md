@@ -10,7 +10,7 @@
 ## 2. Model references
 
 - [x] 2.1 First failing tests: `groq:some-model` parses to provider `groq` and model ID `some-model`; `some-model`, `groq:` and `:some-model` are rejected with a message naming the setting and the form `<provider>:<model-id>`. Implement an immutable model reference and its parser. Verify: the tests pass.
-- [ ] 2.2 First failing test: `acme:some-model` is rejected with a message listing `groq`, `openai`, `anthropic` and `google`. Implement the supported-provider check. Verify: the test passes.
+- [x] 2.2 First failing test: `acme:some-model` is rejected with a message listing `groq`, `openai`, `anthropic` and `google`. Implement the supported-provider check. Verify: the test passes.
 
 ## 3. Roles and model resolution
 

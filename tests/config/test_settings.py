@@ -34,7 +34,7 @@ def test_empty_default_model_counts_as_missing(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_settings_are_read_from_the_env_file(isolated_settings: Path) -> None:
-    write_env(isolated_settings, "FEEDGAP_DEFAULT_MODEL=groq:from-file\n")
+    write_env(isolated_settings, "FEEDGAP_DEFAULT_MODEL=groq:from-file\nGROQ_API_KEY=k\n")
 
     settings = load_settings()
 
@@ -45,7 +45,7 @@ def test_settings_are_read_from_the_env_file(isolated_settings: Path) -> None:
 def test_environment_overrides_the_env_file(
     isolated_settings: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    write_env(isolated_settings, "FEEDGAP_DEFAULT_MODEL=groq:from-file\n")
+    write_env(isolated_settings, "FEEDGAP_DEFAULT_MODEL=groq:from-file\nGROQ_API_KEY=k\n")
     monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "groq:from-environment")
 
     assert load_settings().default_model.model_id == "from-environment"
@@ -54,7 +54,8 @@ def test_environment_overrides_the_env_file(
 def test_role_override_is_read_from_the_env_file(isolated_settings: Path) -> None:
     write_env(
         isolated_settings,
-        "FEEDGAP_DEFAULT_MODEL=groq:default\nFEEDGAP_MODEL_CRITIC=anthropic:strong\n",
+        "FEEDGAP_DEFAULT_MODEL=groq:default\nFEEDGAP_MODEL_CRITIC=anthropic:strong\n"
+        "GROQ_API_KEY=k\nANTHROPIC_API_KEY=k\n",
     )
 
     settings = load_settings()

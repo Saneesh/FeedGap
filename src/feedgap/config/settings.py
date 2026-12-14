@@ -2,11 +2,14 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 
 from dotenv import dotenv_values
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from feedgap.config.errors import ConfigError
+from feedgap.config.keys import missing_key_problems
 from feedgap.config.model_ref import EXPECTED_FORM, ModelRef, parse_model_ref
 from feedgap.config.roles import Role, parse_role_overrides, resolve_models
 
@@ -20,14 +23,29 @@ class _EnvironmentSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 
     feedgap_default_model: str = ""
+    groq_api_key: SecretStr | None = None
+    openai_api_key: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None
+    google_api_key: SecretStr | None = None
+
+    def present_keys(self) -> dict[str, SecretStr]:
+        """Keys that are set and non-empty, by provider name."""
+        keys = {
+            "groq": self.groq_api_key,
+            "openai": self.openai_api_key,
+            "anthropic": self.anthropic_api_key,
+            "google": self.google_api_key,
+        }
+        return {provider: key for provider, key in keys.items() if key and key.get_secret_value()}
 
 
 @dataclass(frozen=True)
 class Settings:
-    """Validated configuration: the default model and the model each role resolves to."""
+    """Validated configuration: models per role, and the API key of each provider in use."""
 
     default_model: ModelRef
     models: Mapping[Role, ModelRef]
+    api_keys: Mapping[str, SecretStr]
 
 
 def load_settings(env_file: Path = ENV_FILE) -> Settings:
@@ -39,7 +57,12 @@ def load_settings(env_file: Path = ENV_FILE) -> Settings:
     overrides = _collect(problems, lambda: parse_role_overrides(_all_variables(env_file)))
     if problems or default is None or overrides is None:
         raise ConfigError(*problems)
-    return Settings(default_model=default, models=resolve_models(default, overrides))
+    models = resolve_models(default, overrides)
+    api_keys = MappingProxyType(raw.present_keys())
+    key_problems = missing_key_problems(default, models, api_keys)
+    if key_problems:
+        raise ConfigError(*key_problems)
+    return Settings(default_model=default, models=models, api_keys=api_keys)
 
 
 def _parse_default(value: str) -> ModelRef:

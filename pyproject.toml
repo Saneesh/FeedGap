@@ -5,7 +5,11 @@ description = "Find the product facts AI shoppers can't see."
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "python-dotenv>=1.2.4",
+]
 
 [project.scripts]
 feedgap = "feedgap:main"

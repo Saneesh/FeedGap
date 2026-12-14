@@ -1,0 +1,83 @@
+from pathlib import Path
+
+import pytest
+
+from feedgap.config.errors import ConfigError
+from feedgap.config.model_ref import ModelRef
+from feedgap.config.roles import Role
+from feedgap.config.settings import load_settings
+
+
+def write_env(folder: Path, text: str) -> None:
+    (folder / ".env").write_text(text)
+
+
+def test_tests_never_see_the_real_env_file(isolated_settings: Path) -> None:
+    assert Path.cwd() == isolated_settings
+    assert not (isolated_settings / ".env").exists()
+
+
+def test_missing_default_model_is_rejected() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        load_settings()
+
+    assert "FEEDGAP_DEFAULT_MODEL" in str(excinfo.value)
+
+
+def test_empty_default_model_counts_as_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "")
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_settings()
+
+    assert "FEEDGAP_DEFAULT_MODEL" in str(excinfo.value)
+
+
+def test_settings_are_read_from_the_env_file(isolated_settings: Path) -> None:
+    write_env(isolated_settings, "FEEDGAP_DEFAULT_MODEL=groq:from-file\n")
+
+    settings = load_settings()
+
+    assert settings.default_model == ModelRef(provider="groq", model_id="from-file")
+    assert settings.models[Role.PERSONA] == ModelRef(provider="groq", model_id="from-file")
+
+
+def test_environment_overrides_the_env_file(
+    isolated_settings: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_env(isolated_settings, "FEEDGAP_DEFAULT_MODEL=groq:from-file\n")
+    monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "groq:from-environment")
+
+    assert load_settings().default_model.model_id == "from-environment"
+
+
+def test_role_override_is_read_from_the_env_file(isolated_settings: Path) -> None:
+    write_env(
+        isolated_settings,
+        "FEEDGAP_DEFAULT_MODEL=groq:default\nFEEDGAP_MODEL_CRITIC=anthropic:strong\n",
+    )
+
+    settings = load_settings()
+
+    assert settings.models[Role.CRITIC] == ModelRef(provider="anthropic", model_id="strong")
+    assert settings.models[Role.FIXER] == ModelRef(provider="groq", model_id="default")
+
+
+def test_role_typo_in_the_env_file_is_rejected(isolated_settings: Path) -> None:
+    write_env(isolated_settings, "FEEDGAP_DEFAULT_MODEL=groq:default\nFEEDGAP_MODEL_CRITC=groq:m\n")
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_settings()
+
+    assert "FEEDGAP_MODEL_CRITC" in str(excinfo.value)
+
+
+def test_default_and_role_problems_are_reported_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FEEDGAP_MODEL_CRITC", "groq:m")
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_settings()
+
+    assert len(excinfo.value.problems) == 2

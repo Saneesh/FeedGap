@@ -5,7 +5,7 @@
 - [x] 1.1 Confirm uv can install Python 3.13 and that LangGraph and LangChain support it (current docs); pin it in `.python-version`, or pin 3.12 and record why. Verify: `uv run python --version` prints the pinned version.
 - [x] 1.2 Create the package with `uv init --package` (`src/feedgap/`, `feedgap` console script) and add development dependencies ruff, pyright and pytest. Verify: `uv sync --locked` succeeds on the committed `uv.lock`.
 - [x] 1.3 Configure ruff (line length 100, rule sets from design.md), pyright (strict for `src/`, standard for `tests/`) and pytest in `pyproject.toml`. First failing test: `tests/test_package.py` imports `feedgap` and checks it exposes a version string. Verify: `uv run ruff format --check`, `uv run ruff check`, `uv run pyright` and `uv run pytest` all pass.
-- [ ] 1.4 Add `.gitignore` (`.env`, `.venv/`, caches, `data/downloads/`, `data/generated/`, `*.db`, `.DS_Store`) and `.env.example` with placeholder values only. Verify: `git check-ignore .env` reports it ignored and `.env.example` contains no real key.
+- [x] 1.4 Add `.gitignore` (`.env`, `.venv/`, caches, `data/downloads/`, `data/generated/`, `*.db`, `.DS_Store`) and `.env.example` with placeholder values only. Verify: `git check-ignore .env` reports it ignored and `.env.example` contains no real key.
 
 ## 2. Model references
 

@@ -1,0 +1,32 @@
+# Secrets: never commit real keys
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.pyright/
+.coverage
+htmlcov/
+
+# Data: downloaded datasets and generated files are never committed
+data/downloads/
+data/generated/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Operating system and editors
+.DS_Store
+.idea/
+.vscode/

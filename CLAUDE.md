@@ -6,9 +6,14 @@ Read `docs/ROADMAP.md` and the active OpenSpec change before any task.
 
 - **Spec first.** Each stage starts from its OpenSpec change under `openspec/changes/`. Implement only
   what the change lists. If the design needs to change, update the change first and say so.
-- **One task at a time.** Before coding a task, give its design in at most five bullets and wait for
-  the go-ahead.
-- **Stop after each task** for review. Never start the next task without being asked.
+- **Tasks run in order, one at a time,** each with its own tests and its own commit.
+- **How far to go before stopping:**
+  - Setup stages (stage 0, and others the human names): implement the whole stage, then stop for
+    review.
+  - From stage 2 on: stop after each task group (each `##` section of `tasks.md`) for review.
+- **Always stop early** when a check fails and can't be fixed within the spec, when the work needs
+  something the spec doesn't cover, or when a design question comes up. Never work around these
+  silently.
 
 ## Tests and code
 
@@ -34,8 +39,13 @@ uv run pyright
 uv run pytest
 ```
 
-Then summarise the change and suggest a commit message. The human commits; never run `git commit`,
-`git push` or create tags.
+Then commit the task:
+
+- Stage files by name, never whole folders, and check `git status` first.
+- One commit per task, in the format below, with no AI attribution footer.
+- Never run `git push` and never create tags: the human reviews, tests and pushes.
+
+When stopping for review, summarise each commit and the check results, and say how to try the work.
 
 ## Commit messages
 
@@ -61,7 +71,7 @@ Conventional Commits: `<type>(<scope>): <subject>`, with an optional body and fo
 
 ## Environment
 
-- Never start Docker or Podman unless asked: the development machine has 8 GB of RAM.
+- Never start Docker, Podman or Colima unless asked: the development machine has 8 GB of RAM.
 
 ## End of each stage
 

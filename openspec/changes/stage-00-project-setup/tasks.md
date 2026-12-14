@@ -15,11 +15,11 @@
 ## 3. Roles and model resolution
 
 - [x] 3.1 First failing tests: with only a default model every role (`persona`, `fixer`, `vision`, `critic`, `guard`) resolves to it; with a `critic` model only `critic` changes; resolving returns a new mapping and leaves its input unchanged. Implement the role list and resolution. Verify: the tests pass.
-- [ ] 3.2 First failing tests: `FEEDGAP_MODEL_CRITC` (a typo), whether set in the environment or in the `.env` file, is rejected with a message listing the valid roles. Implement the prefix scan. Verify: the tests pass.
+- [x] 3.2 First failing tests: `FEEDGAP_MODEL_CRITC` (a typo) is rejected with a message listing the valid roles, and every problem found is reported together. Implement the prefix scan over a set of variables. Verify: the tests pass. (The `.env`-file case moved to 4.1, where the file is first read.)
 
 ## 4. Settings loading and key checks
 
-- [ ] 4.1 Add pydantic and pydantic-settings. Add an automatic test fixture that removes every `FEEDGAP_*` variable and provider key from the test environment and points settings at a temporary `.env`. First failing tests: a missing default model fails with a message naming `FEEDGAP_DEFAULT_MODEL`; an environment variable overrides the same setting in `.env`. Implement the settings loader. Verify: the tests pass and no test reads the developer's real `.env`.
+- [ ] 4.1 Add pydantic and pydantic-settings. Add an automatic test fixture that removes every `FEEDGAP_*` variable and provider key from the test environment and points settings at a temporary `.env`. First failing tests: a missing default model fails with a message naming `FEEDGAP_DEFAULT_MODEL`; an environment variable overrides the same setting in `.env`; a role typo such as `FEEDGAP_MODEL_CRITC` in the `.env` file is rejected. Implement the settings loader. Verify: the tests pass and no test reads the developer's real `.env`.
 - [ ] 4.2 First failing tests: all-Groq configuration with only the Groq key passes; a `critic` on `anthropic` without an Anthropic key fails naming `anthropic` and `critic`; an unused provider needs no key; several problems are reported together in one error. Implement the key check and combined validation. Verify: the tests pass.
 - [ ] 4.3 First failing tests: the text form of the loaded settings, and a validation error raised while keys are set, contain none of the key values. Implement whatever the tests show is missing. Verify: the tests pass.
 

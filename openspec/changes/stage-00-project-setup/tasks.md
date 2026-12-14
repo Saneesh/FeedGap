@@ -14,7 +14,7 @@
 
 ## 3. Roles and model resolution
 
-- [ ] 3.1 First failing tests: with only a default model every role (`persona`, `fixer`, `vision`, `critic`, `guard`) resolves to it; with a `critic` model only `critic` changes; resolving returns a new mapping and leaves its input unchanged. Implement the role list and resolution. Verify: the tests pass.
+- [x] 3.1 First failing tests: with only a default model every role (`persona`, `fixer`, `vision`, `critic`, `guard`) resolves to it; with a `critic` model only `critic` changes; resolving returns a new mapping and leaves its input unchanged. Implement the role list and resolution. Verify: the tests pass.
 - [ ] 3.2 First failing tests: `FEEDGAP_MODEL_CRITC` (a typo), whether set in the environment or in the `.env` file, is rejected with a message listing the valid roles. Implement the prefix scan. Verify: the tests pass.
 
 ## 4. Settings loading and key checks

@@ -26,7 +26,7 @@
 ## 5. Configuration check command
 
 - [x] 5.1 Add Typer. First failing tests, using Typer's test runner: with a valid configuration `feedgap config check` prints each role, its model and "key present", and exits 0; with a missing key it prints the validation message and exits non-zero; a test that makes any network connection fail proves the command makes none. Implement the command. Verify: the tests pass and `uv run feedgap config check` runs with a placeholder configuration.
-- [ ] 5.2 Write `README.md`: one-paragraph pitch, status "in progress, stage 0", setup (`uv sync`, copy `.env.example` to `.env`, choose a current Groq model, `uv run feedgap config check`) and how to run the checks. Verify: each command in the README runs as written on this machine.
+- [x] 5.2 Write `README.md`: one-paragraph pitch, status "in progress, stage 0", setup (`uv sync`, copy `.env.example` to `.env`, choose a current Groq model, `uv run feedgap config check`) and how to run the checks. Verify: each command in the README runs as written on this machine.
 
 ## 6. Continuous integration
 

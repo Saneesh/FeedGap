@@ -34,7 +34,7 @@
 
 ## 7. Close the stage
 
-- [ ] 7.1 Write `docs/stages/00-setup.md`: what this stage adds, why the problem needs it, how to run it, what was left out, and one exercise (for example: add a `report` role). Verify: the steps in the doc run as written.
+- [x] 7.1 Write `docs/stages/00-setup.md`: what this stage adds, why the problem needs it, how to run it, what was left out, and one exercise (for example: add a `report` role). Verify: the steps in the doc run as written.
 - [ ] 7.2 Create `docs/decisions.md` with draft entries for this stage's decisions (Python version, uv and `src/` layout, model reference format, settings layout, validation style, Typer, CI), each with the alternatives considered, for the human to rewrite in their own words. Verify: every decision in design.md has an entry.
 - [ ] 7.3 Run `uv run ruff format`, `uv run ruff check`, `uv run pyright`, `uv run pytest` and `openspec validate stage-00-project-setup --strict`; summarise the stage and suggest the commit messages and the tag `stage-00`. Verify: all checks pass.
 

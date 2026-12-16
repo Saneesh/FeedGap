@@ -2,6 +2,7 @@
 
 from collections import Counter
 from decimal import Decimal
+from importlib.resources import files
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -37,6 +38,7 @@ class CategoryPack(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     category: str
+    description: str = ""
     fields: tuple[FieldSpec, ...]
 
     def field(self, name: str) -> FieldSpec:
@@ -45,6 +47,23 @@ class CategoryPack(BaseModel):
             if spec.name == name:
                 return spec
         raise KeyError(f"Pack {self.category!r} has no field {name!r}.")
+
+
+def shipped_packs_folder() -> Path:
+    """The folder holding the packs that ship with FeedGap."""
+    return Path(str(files("feedgap.packs") / "data"))
+
+
+def load_packs(folder: Path | None = None) -> dict[str, CategoryPack]:
+    """Load every `<category>.json` pack in `folder` (default: the shipped packs), by category."""
+    paths = sorted((folder or shipped_packs_folder()).glob("*.json"))
+    packs = tuple((path, load_pack(path)) for path in paths)
+    for path, pack in packs:
+        if pack.category != path.stem:
+            raise PackError(
+                path, (f"Category {pack.category!r} does not match the file name {path.name!r}.",)
+            )
+    return {pack.category: pack for _, pack in packs}
 
 
 def load_pack(path: Path) -> CategoryPack:

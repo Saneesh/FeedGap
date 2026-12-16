@@ -1,0 +1,60 @@
+{
+  "category": "dishwasher",
+  "description": "Typical ranges for freestanding and built-in appliances sold in the EU, chosen for FeedGap's synthetic catalog. They are plausibility checks, not authoritative limits.",
+  "fields": [
+    {
+      "name": "width",
+      "kind": "length",
+      "unit": "cm",
+      "min": 40,
+      "max": 65,
+      "labels": [
+        "Width",
+        "W"
+      ]
+    },
+    {
+      "name": "height",
+      "kind": "length",
+      "unit": "cm",
+      "min": 80,
+      "max": 90,
+      "labels": [
+        "Height",
+        "H"
+      ]
+    },
+    {
+      "name": "depth",
+      "kind": "length",
+      "unit": "cm",
+      "min": 50,
+      "max": 65,
+      "labels": [
+        "Depth",
+        "D"
+      ]
+    },
+    {
+      "name": "place_settings",
+      "kind": "count",
+      "unit": "pcs",
+      "min": 6,
+      "max": 16,
+      "labels": [
+        "Place settings"
+      ]
+    },
+    {
+      "name": "noise",
+      "kind": "sound",
+      "unit": "dB",
+      "min": 38,
+      "max": 52,
+      "labels": [
+        "Noise",
+        "Noise level"
+      ]
+    }
+  ]
+}

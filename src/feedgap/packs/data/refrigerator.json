@@ -1,0 +1,61 @@
+{
+  "category": "refrigerator",
+  "description": "Typical ranges for freestanding and built-in appliances sold in the EU, chosen for FeedGap's synthetic catalog. They are plausibility checks, not authoritative limits.",
+  "fields": [
+    {
+      "name": "width",
+      "kind": "length",
+      "unit": "cm",
+      "min": 50,
+      "max": 95,
+      "labels": [
+        "Width",
+        "W"
+      ]
+    },
+    {
+      "name": "height",
+      "kind": "length",
+      "unit": "cm",
+      "min": 80,
+      "max": 210,
+      "labels": [
+        "Height",
+        "H"
+      ]
+    },
+    {
+      "name": "depth",
+      "kind": "length",
+      "unit": "cm",
+      "min": 55,
+      "max": 80,
+      "labels": [
+        "Depth",
+        "D"
+      ]
+    },
+    {
+      "name": "total_capacity",
+      "kind": "volume",
+      "unit": "l",
+      "min": 90,
+      "max": 650,
+      "labels": [
+        "Total capacity",
+        "Capacity"
+      ]
+    },
+    {
+      "name": "noise",
+      "kind": "sound",
+      "unit": "dB",
+      "min": 30,
+      "max": 45,
+      "labels": [
+        "Noise",
+        "Noise level"
+      ]
+    }
+  ]
+}

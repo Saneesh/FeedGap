@@ -30,7 +30,7 @@
 
 ## 6. Continuous integration
 
-- [ ] 6.1 Write `.github/workflows/ci.yml` (on push and pull request: set up uv, `uv sync --locked`, format check, lint, type check, tests; no secrets), checking the current versions of the actions used. Verify: the same command sequence passes locally; after the human pushes, the workflow run on GitHub is green.
+- [x] 6.1 Write `.github/workflows/ci.yml` (on push and pull request: set up uv, `uv sync --locked`, format check, lint, type check, tests; no secrets), checking the current versions of the actions used. Verify: the same command sequence passes locally; after the human pushes, the workflow run on GitHub is green.
 
 ## 7. Close the stage
 

@@ -4,7 +4,7 @@ Stop for review after each `##` group.
 
 ## 1. Units and category packs
 
-- [ ] 1.1 First failing tests: 600 mm converts to 60 cm, 2 l to 2000 ml, and 1.5 kg to 1500 g; `furlong` is refused as unknown; `kg` to `cm` is refused as a kind mismatch, naming both units. Implement the unit table and conversion with `Decimal`. Verify: the tests pass.
+- [x] 1.1 First failing tests: 600 mm converts to 60 cm, 2 l to 2000 ml, and 1.5 kg to 1500 g; `furlong` is refused as unknown; `kg` to `cm` is refused as a kind mismatch, naming both units. Implement the unit table and conversion with `Decimal`. Verify: the tests pass.
 - [ ] 1.2 First failing tests: a pack with a range upside down fails naming the file and the field; a pack with a duplicate field and a field with no labels fails with one error listing both; a unit of the wrong kind is rejected. Implement the frozen pack models and the loader. Verify: the tests pass.
 - [ ] 1.3 Write the three pack files (washing machine, refrigerator, dishwasher) with the fields in design.md. First failing tests: loading the shipped packs gives exactly those three categories, and each requires `width`, `height` and `depth` as lengths in cm. Verify: the tests pass, and the pack files are included in the built package (`uv build`, then list the wheel's contents).
 

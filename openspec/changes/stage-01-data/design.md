@@ -56,7 +56,8 @@ a category is a new file, not new code.
 
 Wrong units are one of the problems we plant, and the conflict check must see that 60 cm and 600 mm
 agree. A table of units per kind, each with a factor to the kind's base unit, covers what the packs
-need: mm, cm, m; g, kg; ml, l; rpm; dB; and no unit for counts.
+need: mm, cm, m; g, kg; ml, l; rpm; dB; and `pcs` for counts. Counts get a unit too, because the
+gap scan treats an empty unit as `invalid_unit`.
 
 - Chosen: our own table of about 12 units, with exact factors kept as `Decimal`.
 - Alternative: Pint, which is complete but a heavy dependency for about 12 units.

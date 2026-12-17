@@ -30,7 +30,7 @@ Stop for review after each `##` group.
 ## 5. Conflict check
 
 - [x] 5.1 First failing tests: `Height: 85 cm` gives height 85 cm; `H 85cm` gives the same; `W600×D650mm` gives width 60 cm and depth 65 cm; `60 x 85 x 60 cm` with a `W×H×D` label gives all three; `86 cm` with no label gives nothing; a number in a word, such as a model code `WM860`, gives nothing. Implement the text value finder from the pack labels. Verify: the tests pass.
-- [ ] 5.2 First failing tests: a title saying `Height 86 cm` against bullet points saying `Height 96 cm` gives one conflict listing both; a 60 cm attribute against `Width 600 mm` in the description gives none; a 0.9% difference gives none and a 1.1% difference gives one; an empty or implausible attribute is not a source. Implement the conflict check. Verify: the tests pass.
+- [x] 5.2 First failing tests: a title saying `Height 86 cm` against bullet points saying `Height 96 cm` gives one conflict listing both; a 60 cm attribute against `Width 600 mm` in the description gives none; a 0.9% difference gives none and a 1.1% difference gives one; an empty or implausible attribute is not a source. Implement the conflict check. Verify: the tests pass.
 - [ ] 5.3 First failing test: on a generated catalog, the conflicts found equal the planted `conflict` entries, and no clean product has a conflict. Fix whatever the test shows. Verify: the test passes.
 
 ## 6. Scan command and answer-key comparison

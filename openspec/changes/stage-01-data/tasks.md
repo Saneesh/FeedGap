@@ -41,7 +41,7 @@ Stop for review after each `##` group.
 
 ## 7. Close the stage
 
-- [ ] 7.1 Write `docs/stages/01-data.md`: what this stage adds, why the problem needs it, how to run it, the answer key as the golden set, what was left out, and one exercise (for example, add a `tumble_dryer` pack and a planted problem in its own field). Verify: the steps in the doc run as written.
+- [x] 7.1 Write `docs/stages/01-data.md`: what this stage adds, why the problem needs it, how to run it, the answer key as the golden set, what was left out, and one exercise (for example, add a `tumble_dryer` pack and a planted problem in its own field). Verify: the steps in the doc run as written.
 - [ ] 7.2 Add draft entries to `docs/decisions.md` for this stage's decisions (synthetic catalog with an answer key, packs as JSON, own unit table, product format, JSON Lines, planting rules, answer-key format, Pillow images, two-pass scan, answer-key comparison), each with the alternatives considered. Verify: every decision in design.md has an entry.
 - [ ] 7.3 Run `uv run ruff format`, `uv run ruff check`, `uv run pyright`, `uv run pytest` and `openspec validate stage-01-data --strict`; summarise the stage and suggest the tag `stage-01`. Verify: all checks pass.
 

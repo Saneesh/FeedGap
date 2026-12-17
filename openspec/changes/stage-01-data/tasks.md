@@ -12,7 +12,7 @@ Stop for review after each `##` group.
 
 - [x] 2.1 First failing tests: a product with an empty `width` is valid and reads `width` as empty; `with_attribute` returns a new product and leaves the original unchanged; a product can't be changed in place. Implement `Product` and `Attribute`. Verify: the tests pass.
 - [x] 2.2 First failing tests: exporting the same products twice gives byte-identical files; the lines are sorted by product ID with keys in a fixed order; decimals are written exactly (`"85.5"`). Implement export. Verify: the tests pass.
-- [ ] 2.3 First failing tests: export then import gives equal products; a feed whose line 3 is invalid JSON and whose line 7 has no title fails with one error naming both lines; a duplicate ID names both lines; an unknown category names the line; blank lines are ignored. Implement import. Verify: the tests pass.
+- [x] 2.3 First failing tests: export then import gives equal products; a feed whose line 3 is invalid JSON and whose line 7 has no title fails with one error naming both lines; a duplicate ID names both lines; an unknown category names the line; blank lines are ignored. Implement import. Verify: the tests pass.
 
 ## 3. Synthetic catalog
 

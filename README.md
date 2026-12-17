@@ -16,8 +16,9 @@ per stage. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Status
 
-In progress: **stage 0, setup**. FeedGap can load and validate its configuration; no model is called
-yet.
+In progress: **stage 1, data**. FeedGap generates a synthetic appliance catalog with planted feed
+problems and an answer key, and finds missing, implausible and conflicting values with code alone. No
+model is called yet.
 
 ## Setup
 
@@ -46,6 +47,30 @@ uv run feedgap config check
 Each pipeline role (`persona`, `fixer`, `vision`, `critic`, `guard`) uses the default model unless you
 give it its own, for example `FEEDGAP_MODEL_CRITIC=anthropic:<model-id>` together with
 `ANTHROPIC_API_KEY`. The comments in `.env.example` list every option.
+
+## Try the data
+
+Generate the synthetic catalog: 60 appliances, about two thirds of them with one planted problem.
+
+```bash
+uv run feedgap data generate
+```
+
+It writes three things to `data/generated/`, which git ignores:
+
+- `feed.jsonl`: the feed, one product per line.
+- `answer_key.json`: every planted problem, with the true value and where it is stated.
+- `images/`: one spec-sheet PNG per product. Some facts appear only here.
+
+Then scan the feed and compare what the scan finds with the answer key:
+
+```bash
+uv run feedgap scan data/generated/feed.jsonl --answer-key data/generated/answer_key.json
+```
+
+The scan lists each product's gaps (`missing`, `invalid_unit`, `implausible`) and conflicts, counts
+them, and shows how many of the expected findings it found, missed and found in addition. Use
+`--seed` and `--count` on `data generate` for a different catalog.
 
 ## Development
 

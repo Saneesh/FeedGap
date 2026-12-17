@@ -11,7 +11,7 @@ new to Python, and each new library and agent tool states its purpose where it i
 ## 2. Prompt files
 
 - [x] 2.1 First failing tests, using prompt files in a temporary folder: `shopper/v1` loads with its ID and text; `shopper/v99` fails naming the versions that exist; a file whose first line declares another ID fails naming both. Implement the prompt loader. Verify: the tests pass.
-- [ ] 2.2 Write `src/feedgap/prompts/shopper/v1.md`: the shopper's role, that it only knows what the tools return, that it must check each requirement, and that it ends by calling `submit_pick`, with no product if nothing fits. First failing test: the shipped `shopper/v1` loads and names every shopper tool. Verify: the test passes, and the file is inside the built wheel.
+- [x] 2.2 Write `src/feedgap/prompts/shopper/v1.md`: the shopper's role, that it only knows what the tools return, that it must check each requirement, and that it ends by calling `submit_pick`, with no product if nothing fits. First failing test: the shipped `shopper/v1` loads and names every shopper tool. Verify: the test passes, and the file is inside the built wheel.
 
 ## 3. Missions and the pick
 

@@ -25,7 +25,7 @@ Stop for review after each `##` group.
 ## 4. Gap scan
 
 - [x] 4.1 First failing tests: an empty `width` gives `missing`; height 180 `kg` gives `invalid_unit` naming the unit; an empty unit gives `invalid_unit`; width 600 `cm` on a dishwasher gives `implausible` with the value and the range; width 600 `mm` gives nothing; a field gets at most one gap. Implement the gap scan. Verify: the tests pass.
-- [ ] 4.2 First failing test: on a generated catalog, the gaps found equal the `missing` and `implausible` findings expected from its answer key, and no clean product has a gap. Fix whatever the test shows, in the scan or in the generator. Verify: the test passes.
+- [x] 4.2 First failing test: on a generated catalog, the gaps found equal the `missing` and `implausible` findings expected from its answer key, and no clean product has a gap. Fix whatever the test shows, in the scan or in the generator. Verify: the test passes.
 
 ## 5. Conflict check
 

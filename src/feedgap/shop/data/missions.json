@@ -1,0 +1,57 @@
+{
+  "missions": [
+    {
+      "id": "slim-quiet-dishwasher",
+      "category": "dishwasher",
+      "request": "I have a 45 cm gap next to my sink. I need a dishwasher that fits it and is quiet: 46 dB or less.",
+      "requirements": [
+        {"field": "width", "operator": "max", "value": 45, "unit": "cm"},
+        {"field": "noise", "operator": "max", "value": 46, "unit": "dB"}
+      ]
+    },
+    {
+      "id": "family-dishwasher",
+      "category": "dishwasher",
+      "request": "We're a family of five. I want a full-size dishwasher, at least 55 cm wide, that holds at least 12 place settings.",
+      "requirements": [
+        {"field": "width", "operator": "min", "value": 55, "unit": "cm"},
+        {"field": "place_settings", "operator": "min", "value": 12, "unit": "pcs"}
+      ]
+    },
+    {
+      "id": "narrow-fridge-freezer",
+      "category": "refrigerator",
+      "request": "I'm looking for a fridge freezer no wider than 60 cm, with at least 300 litres in total.",
+      "requirements": [
+        {"field": "width", "operator": "max", "value": 60, "unit": "cm"},
+        {"field": "total_capacity", "operator": "min", "value": 300, "unit": "l"}
+      ]
+    },
+    {
+      "id": "compact-quiet-fridge",
+      "category": "refrigerator",
+      "request": "I need a small fridge for an alcove, at most 125 cm tall, and quiet enough for an open-plan room: 37 dB or less.",
+      "requirements": [
+        {"field": "height", "operator": "max", "value": 125, "unit": "cm"},
+        {"field": "noise", "operator": "max", "value": 37, "unit": "dB"}
+      ]
+    },
+    {
+      "id": "big-drum-washer",
+      "category": "washing_machine",
+      "request": "I want a washing machine that takes at least 9 kg of laundry and spins at 1400 rpm or faster.",
+      "requirements": [
+        {"field": "capacity", "operator": "min", "value": 9, "unit": "kg"},
+        {"field": "spin_speed", "operator": "min", "value": 1400, "unit": "rpm"}
+      ]
+    },
+    {
+      "id": "shallow-washer",
+      "category": "washing_machine",
+      "request": "My utility room is tight. The washing machine can be at most 50 cm deep.",
+      "requirements": [
+        {"field": "depth", "operator": "max", "value": 50, "unit": "cm"}
+      ]
+    }
+  ]
+}

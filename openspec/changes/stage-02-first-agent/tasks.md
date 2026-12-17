@@ -17,7 +17,7 @@ new to Python, and each new library and agent tool states its purpose where it i
 
 - [x] 3.1 First failing tests: a filter or requirement on an unknown field, with an unknown operator, or with a unit of the wrong kind is rejected naming the problem; a mission whose requirement doesn't fit its pack fails naming the mission and the field. Implement the frozen `Filter` model and the missions loader. Verify: the tests pass.
 - [x] 3.2 Write `src/feedgap/shop/data/missions.json` with two missions per category, each with a customer's request and its structured requirements. First failing test: the shipped missions load, cover every category and have unique IDs. Verify: the test passes, and the file is inside the built wheel.
-- [ ] 3.3 First failing tests: a pick for a product in the feed and the mission's category is accepted; a pick for `DW-999` or for a product in another category is rejected naming the ID; a pick with no product is accepted; a pick missing its reasons fails validation. Implement the `Pick` model and its check against the feed. Verify: the tests pass.
+- [x] 3.3 First failing tests: a pick for a product in the feed and the mission's category is accepted; a pick for `DW-999` or for a product in another category is rejected naming the ID; a pick with no product is accepted; a pick missing its reasons fails validation. Implement the `Pick` model and its check against the feed. Verify: the tests pass.
 
 ## 4. Shopper tools
 

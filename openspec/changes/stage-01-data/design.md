@@ -44,7 +44,9 @@ a category is a new file, not new code.
 
 - Chosen: `src/feedgap/packs/data/<category>.json`, loaded and validated with pydantic into frozen
   models. Each field has `name`, `kind` (length, mass, volume, speed, sound, count), `unit`, `min`,
-  `max` and `labels` (for example `["Height", "H"]`).
+  `max` and `labels` (for example `["Height", "H"]`). Each pack also has a `description` saying its
+  ranges are typical values, not limits, since JSON has no comments. A pack's `category` must match
+  its file name, so the names later stages rely on can't drift.
 - Fields for this stage:
   - washing machine: width, height, depth, capacity (kg), spin speed (rpm)
   - refrigerator: width, height, depth, total capacity (l), noise (dB)
@@ -89,7 +91,14 @@ gap scan treats an empty unit as `invalid_unit`.
   problem of a given kind in one field. Kinds rotate so 60 products give each kind about 8 times, and
   about 20 products stay clean. Each kind changes the product as the spec describes. For example,
   `missing_text` clears the attribute and puts the value in the description; for width and depth it
-  sometimes uses the compact `W600×D650mm` form.
+  always uses the compact `W600×D650mm` form, so every catalog exercises it. About a third of the
+  other descriptions use the compact form too.
+- `conflict`: the title and the bullet points both state the field, and one of them holds a wrong
+  value. The wrong value is about 10% away from the truth but at least one step (200 rpm for spin
+  speed), and it stays inside the plausible range. Narrow ranges, such as a dishwasher's 80-90 cm
+  height, shrink the gap to fit; it never drops below 3%, well clear of the conflict check's 1%
+  tolerance. Titles contain no digits otherwise, so a stated value is never confused with a model
+  number.
 - `wrong_unit`: the attribute keeps the millimetre number with unit `cm`, and no listing text states
   that field, so the only clue is the implausible value plus the image. Otherwise the true value in
   the text would also raise a conflict, which is a second finding for one problem and would blur the

@@ -35,7 +35,7 @@ Stop for review after each `##` group.
 
 ## 6. Scan command and answer-key comparison
 
-- [ ] 6.1 First failing tests: comparing findings with an answer key gives found, missed and found-in-addition counts for each kind; a missed and an extra finding are each listed by product and field. Implement the comparison. Verify: the tests pass.
+- [x] 6.1 First failing tests: comparing findings with an answer key gives found, missed and found-in-addition counts for each kind; a missed and an extra finding are each listed by product and field. Implement the comparison. Verify: the tests pass.
 - [ ] 6.2 First failing tests, with Typer's test runner: `feedgap scan <feed>` lists findings per product and a count of each kind, exits 0, and makes no network connection; an unreadable feed exits non-zero with the import error; `--answer-key` adds the comparison, and on a generated catalog shows zero missed and zero found in addition. Implement the command. Verify: the tests pass, and `uv run feedgap data generate && uv run feedgap scan data/generated/feed.jsonl --answer-key data/generated/answer_key.json` runs as described.
 - [ ] 6.3 Update `README.md`: the status line, and a "Try the data" section with the two commands above. Verify: the commands run as written.
 

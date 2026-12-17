@@ -7,6 +7,13 @@ import typer
 
 from feedgap.config.errors import ConfigError
 from feedgap.config.settings import Settings, load_settings
+from feedgap.feed.jsonl import FeedError, import_feed
+from feedgap.packs.pack import load_packs
+from feedgap.scan.compare import compare, expected_findings, findings_of
+from feedgap.scan.conflicts import check_feed_conflicts
+from feedgap.scan.gaps import scan_feed_gaps
+from feedgap.scan.report import comparison_report, findings_report
+from feedgap.synth.answer_key import AnswerKeyError, read_answer_key
 from feedgap.synth.write import DEFAULT_COUNT, DEFAULT_OUT, DEFAULT_SEED, write_catalog
 
 app = typer.Typer(no_args_is_help=True, help="Find the product facts AI shoppers can't see.")
@@ -55,3 +62,29 @@ def generate(
     typer.echo(f"Feed:       {written.feed}")
     typer.echo(f"Answer key: {written.answer_key} ({written.problem_count} planted problems)")
     typer.echo(f"Images:     {written.images} ({written.image_count} images)")
+
+
+@app.command("scan")
+def scan(
+    feed: Annotated[
+        Path, typer.Argument(exists=True, dir_okay=False, help="JSON Lines feed to scan.")
+    ],
+    answer_key: Annotated[
+        Path | None,
+        typer.Option(exists=True, dir_okay=False, help="Answer key to compare the findings with."),
+    ] = None,
+) -> None:
+    """Report gaps and conflicts in a feed. Code only: calls no model."""
+    try:
+        key = read_answer_key(answer_key) if answer_key else None
+        products = import_feed(feed)
+    except (FeedError, AnswerKeyError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=1) from error
+    packs = load_packs()
+    gaps = scan_feed_gaps(products, packs)
+    conflicts = check_feed_conflicts(products, packs)
+    lines = findings_report(gaps, conflicts)
+    if key:
+        lines += comparison_report(compare(expected_findings(key), findings_of(gaps, conflicts)))
+    typer.echo("\n".join(lines))

@@ -5,7 +5,7 @@ new to Python, and each new library and agent tool states its purpose where it i
 
 ## 1. Dependencies and model clients
 
-- [ ] 1.1 Add `langchain-core` and `langchain-groq` with `uv add` (approved for this stage), checking their current documentation for `bind_tools`, `AIMessage.tool_calls`, `ToolMessage` and `ChatGroq`'s options. Verify: `uv sync --locked` succeeds, and `uv run python -c "import langchain_core, langchain_groq"` runs.
+- [x] 1.1 Add `langchain-core` and `langchain-groq` with `uv add` (approved for this stage), checking their current documentation for `bind_tools`, `AIMessage.tool_calls`, `ToolMessage` and `ChatGroq`'s options. Verify: `uv sync --locked` succeeds, and `uv run python -c "import langchain_core, langchain_groq"` runs.
 - [ ] 1.2 First failing tests: the persona role on `groq:some-model` gives a ChatGroq client using `some-model`, temperature 0, the timeout, 2 retries and 1024 maximum output tokens; a critic with its own model gives a different model; an `anthropic:` critic fails naming `anthropic`, `critic` and `langchain-anthropic`; building a client with every network connection blocked succeeds; the key doesn't appear in the client's text form. Implement `chat_model_for(role, settings)`. Verify: the tests pass.
 
 ## 2. Prompt files

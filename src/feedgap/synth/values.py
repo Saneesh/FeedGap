@@ -4,7 +4,7 @@ import random
 from decimal import Decimal
 
 from feedgap.packs.pack import FieldSpec
-from feedgap.packs.units import Kind
+from feedgap.packs.units import Kind, plain
 
 # Values are drawn in these steps, so a width is 59.5 cm, never 59.4731 cm.
 STEPS: dict[Kind, Decimal] = {
@@ -18,11 +18,6 @@ STEPS: dict[Kind, Decimal] = {
 
 # Clean values stay inside the middle of the plausible range, away from its edges.
 _MARGIN = Decimal("0.1")
-
-
-def plain(value: Decimal) -> Decimal:
-    """The same number without trailing zeros or exponent: 60.0 becomes 60."""
-    return Decimal(format(value.normalize(), "f"))
 
 
 def candidates(spec: FieldSpec) -> tuple[Decimal, ...]:

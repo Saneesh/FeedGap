@@ -34,6 +34,16 @@ _UNITS: dict[str, tuple[Kind, Decimal]] = {
 }
 
 
+def plain(value: Decimal) -> Decimal:
+    """The same number without trailing zeros or exponent: 60.0 and 6E+1 become 60."""
+    return Decimal(format(value.normalize(), "f"))
+
+
+def known_units() -> tuple[str, ...]:
+    """Every unit FeedGap knows, longest first, so `mm` is tried before `m`."""
+    return tuple(sorted(_UNITS, key=len, reverse=True))
+
+
 def kind_of(unit: str) -> Kind | None:
     """The kind a unit measures, or None for an unknown unit."""
     entry = _UNITS.get(unit)

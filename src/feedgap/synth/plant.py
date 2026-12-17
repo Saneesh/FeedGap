@@ -8,8 +8,9 @@ from enum import StrEnum
 
 from feedgap.catalog.product import Attribute
 from feedgap.packs.pack import CategoryPack, FieldSpec
+from feedgap.packs.units import plain
 from feedgap.synth.draft import DIMENSIONS, Draft, Source, frozen
-from feedgap.synth.values import STEPS, plain
+from feedgap.synth.values import STEPS
 
 _TEXT_SOURCES = (Source.TITLE, Source.BULLETS, Source.DESCRIPTION)
 _CONFLICT_SHARE = Decimal("0.1")

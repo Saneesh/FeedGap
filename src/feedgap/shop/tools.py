@@ -5,13 +5,23 @@ Each function returns a JSON-ready dict: the result the model will read. A probl
 wrappers that the model actually calls are in `agent_tools.py`.
 """
 
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
 
-from feedgap.packs.units import plain
+from pydantic import ValidationError
+
+from feedgap.catalog.product import Attribute, Product
+from feedgap.packs.pack import CategoryPack
+from feedgap.packs.units import convert, plain
+from feedgap.scan.gaps import scan_gaps
+from feedgap.shop.filters import Filter, filter_problem
 from feedgap.shop.view import FeedView
 
 # A tool result: JSON-ready data, keyed by name.
 ToolResult = dict[str, object]
+
+# The most products one search returns, so a broad search can't flood the model's context.
+MAX_LIMIT = 25
 
 
 def list_fields(view: FeedView, category: str) -> ToolResult:
@@ -32,6 +42,94 @@ def list_fields(view: FeedView, category: str) -> ToolResult:
             for spec in pack.fields
         ],
     }
+
+
+def search_products(
+    view: FeedView,
+    category: str,
+    filters: Sequence[Filter | Mapping[str, object]],
+    limit: int = 10,
+) -> ToolResult:
+    """The products of `category` whose attributes meet every filter, sorted by ID.
+
+    Only structured attributes are searched, and only values the gap scan would accept: a product
+    whose filtered attribute is empty, has an unusable unit or is implausible never matches, even
+    when its description states a matching value. The result doesn't say such products exist,
+    just as a real merchant's search wouldn't.
+    """
+    pack = view.packs.get(category)
+    if pack is None:
+        return _unknown_category(view, category)
+    if not 1 <= limit <= MAX_LIMIT:
+        return {"error": f"limit must be between 1 and {MAX_LIMIT}; got {limit}."}
+    checked = _checked_filters(filters, pack)
+    if isinstance(checked, str):
+        return {"error": checked}
+    matches = tuple(
+        product for product in view.in_category(category) if _meets_all(product, checked, pack)
+    )
+    return {
+        "category": category,
+        "matched": len(matches),
+        "products": [_summary(product, checked) for product in matches[:limit]],
+    }
+
+
+def _checked_filters(
+    filters: Sequence[Filter | Mapping[str, object]], pack: CategoryPack
+) -> tuple[Filter, ...] | str:
+    """The filters, validated against the pack, or the first problem as text."""
+    checked: list[Filter] = []
+    for index, raw in enumerate(filters, start=1):
+        try:
+            condition = Filter.model_validate(raw)
+        except ValidationError as error:
+            details = "; ".join(
+                f"{'.'.join(str(part) for part in detail['loc'])}: {detail['msg']}"
+                for detail in error.errors()
+            )
+            return f"Filter {index} is invalid: {details}."
+        problem = filter_problem(condition, pack)
+        if problem is not None:
+            return f"Filter {index}: {problem}"
+        checked.append(condition)
+    return tuple(checked)
+
+
+def _meets_all(product: Product, filters: tuple[Filter, ...], pack: CategoryPack) -> bool:
+    flagged = {gap.field for gap in scan_gaps(product, pack)}
+    return all(_meets(product, condition, pack, flagged) for condition in filters)
+
+
+def _meets(product: Product, condition: Filter, pack: CategoryPack, flagged: set[str]) -> bool:
+    """Compare in the pack's unit. A field the gap scan flagged never matches."""
+    attribute = product.attribute(condition.field)
+    if condition.field in flagged or attribute.value is None or attribute.unit is None:
+        return False
+    unit = pack.field(condition.field).unit
+    value = convert(attribute.value, attribute.unit, unit)
+    target = convert(condition.value, condition.unit, unit)
+    if condition.operator == "max":
+        return value <= target
+    if condition.operator == "min":
+        return value >= target
+    return value == target
+
+
+def _summary(product: Product, filters: tuple[Filter, ...]) -> ToolResult:
+    """A search hit: ID, title, and the value of each filtered field as the feed states it."""
+    summary: ToolResult = {"product_id": product.product_id, "title": product.title}
+    for condition in filters:
+        summary[condition.field] = quantity(product.attribute(condition.field))
+    return summary
+
+
+def quantity(attribute: Attribute) -> str | None:
+    """An attribute as text, `44.5 cm`, or None when it's empty."""
+    if attribute.value is None:
+        return None
+    text = format(plain(attribute.value), "f")
+    return f"{text} {attribute.unit}" if attribute.unit else text
 
 
 def number(value: Decimal) -> int | float:

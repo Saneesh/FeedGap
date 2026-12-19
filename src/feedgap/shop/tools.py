@@ -75,6 +75,32 @@ def search_products(
     }
 
 
+def get_product(view: FeedView, product_id: str) -> ToolResult:
+    """One product's listing: its text and attributes, and how many images it has.
+
+    Images are counted but never shown, not even their file names: the shopper can't see images
+    until stage 8 gives it a vision model.
+    """
+    product = view.products.get(product_id)
+    if product is None:
+        return {"error": f"There is no product {product_id!r} in the catalog."}
+    return {
+        "product_id": product.product_id,
+        "category": product.category,
+        "title": product.title,
+        "bullets": list(product.bullets),
+        "description": product.description,
+        "attributes": {name: quantity(attribute) for name, attribute in product.attributes.items()},
+        "images": _images(len(product.images)),
+    }
+
+
+def _images(count: int) -> str:
+    if count == 0:
+        return "no images"
+    return f"{count} image{'' if count == 1 else 's'} (not viewable)"
+
+
 def _checked_filters(
     filters: Sequence[Filter | Mapping[str, object]], pack: CategoryPack
 ) -> tuple[Filter, ...] | str:

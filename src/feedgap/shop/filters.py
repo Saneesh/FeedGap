@@ -7,7 +7,7 @@ to `search_products`. Sharing it means a requirement is checked exactly the way 
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from feedgap.packs.pack import CategoryPack
 from feedgap.packs.units import kind_of, known_units
@@ -22,10 +22,15 @@ class Filter(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    field: str
-    operator: Operator
-    value: Decimal
-    unit: str
+    # The descriptions are part of the `search_products` schema the model reads.
+    field: str = Field(description="A field name from list_fields, such as 'width'.")
+    operator: Operator = Field(
+        description="'max' (at most the value), 'min' (at least) or 'equals' (exactly)."
+    )
+    value: Decimal = Field(description="The number to compare with, such as 45.")
+    unit: str = Field(
+        description="The value's unit, such as 'cm'. Any unit of the same kind works."
+    )
 
 
 def filter_problem(condition: Filter, pack: CategoryPack) -> str | None:

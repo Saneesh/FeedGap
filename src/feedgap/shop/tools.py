@@ -110,11 +110,7 @@ def _checked_filters(
         try:
             condition = Filter.model_validate(raw)
         except ValidationError as error:
-            details = "; ".join(
-                f"{'.'.join(str(part) for part in detail['loc'])}: {detail['msg']}"
-                for detail in error.errors()
-            )
-            return f"Filter {index} is invalid: {details}."
+            return f"Filter {index} is invalid: {describe_validation(error)}."
         problem = filter_problem(condition, pack)
         if problem is not None:
             return f"Filter {index}: {problem}"
@@ -156,6 +152,14 @@ def quantity(attribute: Attribute) -> str | None:
         return None
     text = format(plain(attribute.value), "f")
     return f"{text} {attribute.unit}" if attribute.unit else text
+
+
+def describe_validation(error: ValidationError) -> str:
+    """A validation error in one line: `operator: Input should be 'max', 'min' or 'equals'`."""
+    return "; ".join(
+        f"{'.'.join(str(part) for part in detail['loc'])}: {detail['msg']}"
+        for detail in error.errors()
+    )
 
 
 def number(value: Decimal) -> int | float:

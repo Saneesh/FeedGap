@@ -150,8 +150,9 @@ instead of ending the run.
   stage doc points to Groq's model list and says to choose one that supports tool use.
 - [Free-tier rate limits (HTTP 429) during a live run] → The client retries twice; a run that still
   fails ends with outcome `error` and keeps its steps. Rate limiting is stage 5.
-- [langchain types are loose in places, which strict pyright rejects] → All langchain use sits in two
-  small modules (the client factory and the loop), with narrow typed functions around it.
+- [langchain types are loose in places, which strict pyright rejects] → All langchain use sits in three
+  small modules (the client factory, the tool wrappers and the loop), with narrow typed functions
+  around it. The tools' logic is plain functions that never import langchain.
 - [A small model loops without picking] → The step limit ends it, and the outcome says so.
 - [Live runs spend quota] → Tests never call a model. A live run is a separate, optional task, done
   only when the human asks, after the model and budget are stated: at most 8 model calls of at most

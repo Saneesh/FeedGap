@@ -32,6 +32,12 @@ from feedgap.shop.view import FeedView
 
 DEFAULT_MAX_STEPS = 8
 
+# Sent after a reply with no tool call, so a model that starts chatting gets back to work.
+REMINDER = (
+    "Use the tools to check the catalog, or call submit_pick with your answer. "
+    "Reply with a tool call."
+)
+
 
 class Outcome(StrEnum):
     """How a run ended."""
@@ -123,6 +129,8 @@ def run_shopper(
         messages.append(reply)
         calls = tuple(_run_tool(tools, call) for call in reply.tool_calls)
         messages.extend(message for message, _ in calls)
+        if not calls:
+            messages.append(HumanMessage(content=REMINDER))
         steps.append(_step(reply, step_start, duration, tuple(record for _, record in calls)))
         pick = _accepted_pick(reply.tool_calls, calls)
         if pick is not None:
@@ -134,11 +142,17 @@ def run_shopper(
         model=model_ref.model_id,
         prompt_id=prompt.id,
         started_at=started_at,
-        outcome=Outcome.STEP_LIMIT if pick is None else Outcome.PICKED,
+        outcome=_outcome(pick),
         pick=pick,
         error=None,
         steps=tuple(steps),
     )
+
+
+def _outcome(pick: Pick | None) -> Outcome:
+    if pick is None:
+        return Outcome.STEP_LIMIT
+    return Outcome.NO_PICK if pick.product_id is None else Outcome.PICKED
 
 
 def _run_tool(tools: Mapping[str, BaseTool], call: ToolCall) -> tuple[ToolMessage, ToolCallRecord]:

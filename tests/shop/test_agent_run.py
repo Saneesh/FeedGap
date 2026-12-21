@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from scripted_model import ScriptedChatModel, tool_reply
 
 from feedgap.config.model_ref import ModelRef
@@ -154,3 +154,50 @@ def test_later_calls_get_every_earlier_step(view: FeedView) -> None:
     # Prompt and request, then a reply and its tool result for each earlier step.
     assert [len(messages) for messages in model.received] == [2, 4, 6]
     assert model.received[1][3].type == "tool"
+
+
+def test_model_that_only_searches_stops_at_the_step_limit(view: FeedView) -> None:
+    model = ScriptedChatModel(replies=[tool_reply(SEARCH) for _ in range(10)])
+
+    record = run(model, view, max_steps=4)
+
+    assert record.outcome is Outcome.STEP_LIMIT
+    assert record.pick is None
+    assert len(model.received) == 4
+    assert len(record.steps) == 4
+
+
+def test_two_tool_calls_in_one_reply_both_run_before_the_next_call(view: FeedView) -> None:
+    model = ScriptedChatModel(replies=[tool_reply(SEARCH, READ), tool_reply(PICK)])
+
+    record = run(model, view)
+
+    assert [call.name for call in record.steps[0].tool_calls] == ["search_products", "get_product"]
+    second_call = model.received[1]
+    assert [message.type for message in second_call[2:]] == ["ai", "tool", "tool"]
+
+
+def test_text_reply_gets_a_reminder_and_counts_as_a_step(view: FeedView) -> None:
+    model = ScriptedChatModel(replies=[AIMessage(content="Let me think."), tool_reply(PICK)])
+
+    record = run(model, view)
+
+    assert record.outcome is Outcome.PICKED
+    assert len(record.steps) == 2
+    assert record.steps[0].text == "Let me think."
+    assert record.steps[0].tool_calls == ()
+    reminder = model.received[1][-1]
+    assert isinstance(reminder, HumanMessage)
+    assert "submit_pick" in str(reminder.content)
+
+
+def test_pick_with_no_product_ends_no_pick(view: FeedView) -> None:
+    nothing = {"unconfirmed": ["width at most 45 cm"], "reasons": "No listing states a width."}
+    model = ScriptedChatModel(replies=[tool_reply(("submit_pick", nothing))])
+
+    record = run(model, view)
+
+    assert record.outcome is Outcome.NO_PICK
+    assert record.pick is not None
+    assert record.pick.product_id is None
+    assert record.pick.unconfirmed == ("width at most 45 cm",)

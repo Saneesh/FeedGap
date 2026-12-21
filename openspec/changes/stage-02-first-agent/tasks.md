@@ -43,7 +43,7 @@ new to Python, and each new library and agent tool states its purpose where it i
 
 ## 7. Close the stage
 
-- [ ] 7.1 Write `docs/stages/02-first-agent.md`: what this stage adds, why the problem needs it, the loop step by step, how a hidden attribute keeps a product out of the results, how to run it with and without a live model, what was left out, and one exercise (for example, a `compare_products` tool). Verify: the steps that need no model run as written.
+- [x] 7.1 Write `docs/stages/02-first-agent.md`: what this stage adds, why the problem needs it, the loop step by step, how a hidden attribute keeps a product out of the results, how to run it with and without a live model, what was left out, and one exercise (for example, a `compare_products` tool). Verify: the steps that need no model run as written.
 - [ ] 7.2 Add draft entries to `docs/decisions.md` for this stage's decisions (shopper first, own loop, langchain-core and langchain-groq with our own client factory, final answer as a tool, what the tools show and hide, step definition and outcomes, prompt files, missions as data, run record, scripted fake model, comments for newcomers), each with the alternatives considered. Verify: every decision in design.md has an entry.
 - [ ] 7.3 Run `uv run ruff format`, `uv run ruff check`, `uv run pyright`, `uv run pytest` and `openspec validate stage-02-first-agent --strict`; summarise the stage and suggest the tag `stage-02`. Verify: all checks pass.
 

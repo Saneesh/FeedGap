@@ -195,3 +195,140 @@ One entry per real decision: what was chosen, what else was considered, and why.
 - **Why:** scanning is something a merchant does to any feed, not only generated data. Findings are the
   expected result of a scan, not a failure, so a script can tell "the feed is broken" (exit 1) from
   "the feed has problems" (exit 0).
+
+## Stage 2: First agent
+
+### The first agent is a shopper (draft)
+
+- **Chosen:** one AI shopper that reads a customer's request, searches the feed with tools and submits
+  a pick.
+- **Considered:** the Fixer first.
+- **Why:** every later measurement (the swarm, evals, the proof) runs through shoppers. The Fixer needs
+  evidence quoting and a Critic to be trustworthy, and without shoppers nothing shows that a fix
+  matters.
+
+### Our own loop over LangChain chat models (draft)
+
+- **Chosen:** a plain Python loop, about one screen long, over langchain-core's `BaseChatModel`,
+  `bind_tools`, `AIMessage` and `ToolMessage`.
+- **Considered:** LangChain 1.x's `create_agent`, which is less code but hides the loop and adds the
+  `langchain` package; a LangGraph `StateGraph` now.
+- **Why:** the loop is this stage's concept. Written by hand, the step limit, the reminder and the
+  rejected pick are each visible and testable. Stage 5 compares it with a LangGraph workflow.
+
+### langchain-core and langchain-groq, with our own client factory (draft)
+
+- **Chosen:** `chat_model_for(role, settings)` builds a `ChatGroq` client from stage 0's resolved
+  model and key: temperature 0, a 60-second timeout, 2 client retries, at most 1024 output tokens.
+  Other providers fail with a message naming the package to add.
+- **Considered:** `init_chat_model` from the `langchain` package (not approved for this stage); all
+  four provider packages now; the Groq SDK directly.
+- **Why:** two small dependencies, no code for providers nobody has configured, and a loop that isn't
+  tied to one provider's message format. Temperature 0 makes runs repeat as far as the provider
+  allows; the token cap bounds the cost of a call.
+
+### The final answer is a tool call (draft)
+
+- **Chosen:** a `submit_pick` tool whose arguments are the pick, defined as a pydantic model. An
+  invalid pick, or one naming a product outside the feed or the mission's category, goes back to the
+  model as an error result.
+- **Considered:** `with_structured_output` after the loop; asking for JSON in the reply text.
+- **Why:** the model can correct a bad answer inside the same loop, and models break tool arguments
+  less often than free-text JSON.
+
+### What the tools show and hide (draft)
+
+- **Chosen:** `list_fields`, `search_products` (attribute filters only, in the pack's unit),
+  `get_product` (title, bullet points, description and attributes; images only counted, "not
+  viewable") and `submit_pick`. A search silently leaves out every product whose filtered attribute
+  the gap scan would flag. Results, including errors, are JSON text.
+- **Considered:** letting search match description text; telling the shopper how many products were
+  left out.
+- **Why:** this is the mechanism of a data loss. Matching text would hide exactly the problem FeedGap
+  measures, and reporting left-out products would be kinder than real feeds are. Keyword search comes
+  in stage 4 as a measured change. Errors as results let a bad call teach the model instead of ending
+  the run.
+
+### Keep "searches structured attributes only" in the search tool's description (draft)
+
+- **Chosen:** keep the sentence "It searches structured attributes only, not titles or descriptions."
+  in `search_products`' description, and test its effect in stage 6.
+- **Considered:** leaving the limit unstated, for a more naive shopper.
+- **Why:** it is true, and a tool description should not hide how the tool works. The risk is that it
+  nudges a strong model to read every product and work around a gap, so a gap costs less in the
+  simulation. Stage 6 runs the same missions with and without it and compares how often a product with
+  a gap is still picked and how many runs reach the step limit. Changing a tool description is treated
+  like a prompt change: a new version and an eval run.
+
+### One step is one model call; four outcomes (draft)
+
+- **Chosen:** `max_steps` defaults to 8. A step is one model call and the tool calls it asks for. A
+  reply with no tool call gets a reminder and counts as a step. Outcomes: `picked`, `no_pick`,
+  `step_limit`, `error`. A failed model call ends the run `error` and keeps its steps.
+- **Considered:** counting tool calls instead of model calls.
+- **Why:** model calls cost time, tokens and rate limit, so they are what the limit should bound. Every
+  way a run can stop has a name, so stage 5 can count them.
+
+### Prompts in versioned files (draft)
+
+- **Chosen:** `src/feedgap/prompts/<name>/v<n>.md`, whose first line repeats the ID (`prompt:
+  shopper/v1`), checked by the loader. A new prompt is a new file; old versions never change. Each run
+  records the prompt ID.
+- **Considered:** prompts as Python strings; a prompt registry service.
+- **Why:** a recorded prompt ID always means the same text, and the repeated ID catches a file copied
+  to a new version without updating it.
+
+### Missions as data (draft)
+
+- **Chosen:** `src/feedgap/shop/data/missions.json`, two missions per category. Each requirement has
+  the shape of a search filter and is validated against the pack. The model sees only the request
+  text.
+- **Considered:** missions generated from the catalog.
+- **Why:** six hand-written missions are enough to build and test one shopper, and each was checked to
+  match at least one product. The structured requirements let us check a pick now and classify losses
+  in stage 5, which generates missions for coverage.
+
+### The run record (draft)
+
+- **Chosen:** frozen dataclasses `RunRecord` (run ID, mission, provider, model, prompt ID, start time,
+  outcome, pick, error, steps) and `Step` (reply ID, start time, duration, finish reason, tool calls
+  and results, input, output, reasoning and cache-read tokens). A count the provider doesn't report is
+  `None`, not 0. Start times are UTC wall-clock; durations come from a monotonic timer; both are
+  passed into the loop so tests get exact values.
+- **Considered:** adding timing and tokens in stage 3 with tracing; recording time to first token.
+- **Why:** the project owner wants to debug runs by slicing on prompt version, provider, outcome, date,
+  tokens and latency. Recording the fields from the first run means stage 3's traces carry them
+  without changing the loop twice. There is no time to first token because the loop doesn't stream,
+  and for a batch simulation the whole call's duration is what matters.
+- **Limitation:** langchain-groq 1.2.1 doesn't pass on Groq's own response ID (`chatcmpl-...`), so a
+  step's reply ID is LangChain's per-call ID: unique, but not searchable in Groq's console. Getting
+  Groq's ID would mean overriding ChatGroq's private methods.
+
+### A scripted fake model for tests (draft)
+
+- **Chosen:** `ScriptedChatModel`, a test helper on langchain-core's `BaseChatModel` that returns
+  prepared replies (or raises prepared errors) in order, records every list of messages it receives,
+  and returns itself from `bind_tools`. The command test swaps it in for the real client.
+- **Considered:** langchain-core's own fake chat models, which don't support `bind_tools`; recorded
+  provider responses.
+- **Why:** every reply in these tests is written by the test, so no test calls a real model or opens a
+  network connection. Recorded responses become useful for evals in stage 6.
+
+### `feedgap shop` exits 1 only when a model call fails (draft)
+
+- **Chosen:** the command checks the mission, the feed and the configuration before building a client,
+  and exits 1 if any is invalid. After a run it exits 0 for `picked`, `no_pick` and `step_limit`, and
+  1 for `error`.
+- **Considered:** exiting 0 for every finished run; exiting non-zero for anything but `picked`.
+- **Why:** a shopper that finds nothing has still answered, as a scan that finds gaps has (stage 1).
+  Only a failed model call is a failed command, and a script needs to tell the two apart.
+
+### Comments for readers new to Python (draft)
+
+- **Chosen:** code in this stage explains why it does what it does, the purpose of each library and
+  agent tool where it is first used, and Python features a newcomer won't infer (decorators, frozen
+  dataclasses, `NoReturn`, pydantic validators). It doesn't explain Python basics.
+- **Considered:** docstrings only, as in stages 0 and 1; comments on every line.
+- **Why:** the repository is a learning path for a reader new to Python. The first, heavier comments
+  were found to bury the useful ones, so they were trimmed. Adding comments to stages 0 and 1 is a
+  separate change.

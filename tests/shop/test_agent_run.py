@@ -1,0 +1,156 @@
+"""Tests for the agent loop and its run record."""
+
+import json
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+from langchain_core.messages import HumanMessage, SystemMessage
+from scripted_model import ScriptedChatModel, tool_reply
+
+from feedgap.config.model_ref import ModelRef
+from feedgap.prompts.loader import Prompt
+from feedgap.shop.agent import Outcome, RunRecord, run_shopper
+from feedgap.shop.filters import Filter
+from feedgap.shop.missions import Mission
+from feedgap.shop.view import FeedView
+
+MODEL = ModelRef(provider="groq", model_id="test-model")
+PROMPT = Prompt(id="shopper/v1", text="You are an AI shopping assistant.")
+MISSION = Mission(
+    id="narrow-dishwasher",
+    category="dishwasher",
+    request="I need a dishwasher no wider than 45 cm.",
+    requirements=(Filter(field="width", operator="max", value=Decimal(45), unit="cm"),),
+)
+START = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
+NARROW = {"field": "width", "operator": "max", "value": 45, "unit": "cm"}
+SEARCH = ("search_products", {"category": "dishwasher", "filters": [NARROW]})
+READ = ("get_product", {"product_id": "DW-001"})
+PICK = (
+    "submit_pick",
+    {"product_id": "DW-001", "confirmed": ["width 44.5 cm"], "reasons": "It fits the gap."},
+)
+
+
+def fake_clock() -> Callable[[], datetime]:
+    """A wall clock that moves on 10 seconds each time it's read."""
+    ticks: Iterator[datetime] = (START + timedelta(seconds=10 * n) for n in range(1000))
+    return lambda: next(ticks)
+
+
+def fake_timer() -> Callable[[], float]:
+    """A monotonic timer that moves on 2 seconds each time it's read, so each call lasts 2 s."""
+    ticks: Iterator[float] = (2.0 * n for n in range(1000))
+    return lambda: next(ticks)
+
+
+def run(model: ScriptedChatModel, view: FeedView, max_steps: int = 8) -> RunRecord:
+    return run_shopper(
+        model,
+        MODEL,
+        PROMPT,
+        MISSION,
+        view,
+        max_steps=max_steps,
+        clock=fake_clock(),
+        timer=fake_timer(),
+    )
+
+
+def picked_run(view: FeedView) -> RunRecord:
+    model = ScriptedChatModel(
+        replies=[
+            tool_reply(SEARCH, input_tokens=300, output_tokens=40, reasoning_tokens=25),
+            tool_reply(READ, input_tokens=500, output_tokens=20),
+            tool_reply(PICK, input_tokens=700, output_tokens=60, reasoning_tokens=0),
+        ]
+    )
+    return run(model, view)
+
+
+def test_search_read_pick_ends_picked_with_three_steps(view: FeedView) -> None:
+    record = picked_run(view)
+
+    assert record.outcome is Outcome.PICKED
+    assert record.pick is not None
+    assert record.pick.product_id == "DW-001"
+    assert record.error is None
+    assert len(record.steps) == 3
+
+
+def test_record_names_mission_provider_model_prompt_and_start(view: FeedView) -> None:
+    record = picked_run(view)
+
+    assert record.mission_id == "narrow-dishwasher"
+    assert record.provider == "groq"
+    assert record.model == "test-model"
+    assert record.prompt_id == "shopper/v1"
+    assert record.started_at == START
+
+
+def test_each_step_has_its_tool_calls_and_results(view: FeedView) -> None:
+    steps = picked_run(view).steps
+
+    assert [[call.name for call in step.tool_calls] for step in steps] == [
+        ["search_products"],
+        ["get_product"],
+        ["submit_pick"],
+    ]
+    assert steps[1].tool_calls[0].args == {"product_id": "DW-001"}
+    assert json.loads(steps[0].tool_calls[0].result)["matched"] == 3
+    assert json.loads(steps[2].tool_calls[0].result) == {"accepted": True}
+
+
+def test_each_step_has_start_time_and_duration(view: FeedView) -> None:
+    steps = picked_run(view).steps
+
+    assert [step.duration_seconds for step in steps] == [2.0, 2.0, 2.0]
+    starts = [step.started_at for step in steps]
+    assert starts == sorted(starts)
+    assert starts[0] > START
+    assert len(set(starts)) == 3
+
+
+def test_each_step_has_token_counts(view: FeedView) -> None:
+    steps = picked_run(view).steps
+
+    assert [(s.input_tokens, s.output_tokens) for s in steps] == [(300, 40), (500, 20), (700, 60)]
+
+
+def test_reasoning_tokens_are_empty_when_not_reported(view: FeedView) -> None:
+    steps = picked_run(view).steps
+
+    # 25 reported, none reported, and 0 reported: "not reported" is not the same as "none used".
+    assert [step.reasoning_tokens for step in steps] == [25, None, 0]
+
+
+def test_missing_usage_gives_empty_counts(view: FeedView) -> None:
+    record = run(ScriptedChatModel(replies=[tool_reply(PICK)]), view)
+
+    step = record.steps[0]
+    assert (step.input_tokens, step.output_tokens, step.reasoning_tokens) == (None, None, None)
+
+
+def test_first_call_gets_prompt_and_request_but_not_requirements(view: FeedView) -> None:
+    model = ScriptedChatModel(replies=[tool_reply(PICK)])
+
+    run(model, view)
+
+    first = model.received[0]
+    assert isinstance(first[0], SystemMessage)
+    assert first[0].content == PROMPT.text
+    assert isinstance(first[1], HumanMessage)
+    assert first[1].content == MISSION.request
+    assert len(first) == 2
+    assert "operator" not in str([message.content for message in first])
+
+
+def test_later_calls_get_every_earlier_step(view: FeedView) -> None:
+    model = ScriptedChatModel(replies=[tool_reply(SEARCH), tool_reply(READ), tool_reply(PICK)])
+
+    run(model, view)
+
+    # Prompt and request, then a reply and its tool result for each earlier step.
+    assert [len(messages) for messages in model.received] == [2, 4, 6]
+    assert model.received[1][3].type == "tool"

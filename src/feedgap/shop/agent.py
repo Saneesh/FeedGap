@@ -1,0 +1,179 @@
+"""The agent loop: one shopper, one mission, one feed.
+
+The loop is the whole agent. It sends the model the prompt, the customer's request and every
+earlier step; runs each tool the model asks for; sends the results back; and repeats until the
+model submits a valid pick or the step limit is reached. One step is one model call and the tool
+calls it asks for.
+
+Every run returns a `RunRecord`: what was asked, what the model did at each step, how long each
+model call took, the tokens it used, and how the run ended.
+"""
+
+import json
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import StrEnum
+from types import MappingProxyType
+from typing import Any
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages.tool import ToolCall
+from langchain_core.tools import BaseTool
+
+from feedgap.config.model_ref import ModelRef
+from feedgap.prompts.loader import Prompt
+from feedgap.shop.agent_tools import shopper_tools
+from feedgap.shop.missions import Mission
+from feedgap.shop.pick import Pick
+from feedgap.shop.view import FeedView
+
+DEFAULT_MAX_STEPS = 8
+
+
+class Outcome(StrEnum):
+    """How a run ended."""
+
+    PICKED = "picked"  # a valid pick naming a product
+    NO_PICK = "no_pick"  # a valid pick saying no product meets the request
+    STEP_LIMIT = "step_limit"  # the model never submitted a valid pick
+    ERROR = "error"  # a model call failed
+
+
+@dataclass(frozen=True)
+class ToolCallRecord:
+    """One tool call the model asked for, and the result it was sent back."""
+
+    name: str
+    args: Mapping[str, Any]
+    result: str
+
+
+@dataclass(frozen=True)
+class Step:
+    """One model call and the tool calls it asked for.
+
+    A token count is None when the provider didn't report it, which is not the same as 0 used.
+    """
+
+    started_at: datetime
+    duration_seconds: float
+    text: str
+    tool_calls: tuple[ToolCallRecord, ...]
+    input_tokens: int | None
+    output_tokens: int | None
+    reasoning_tokens: int | None
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    """Everything about one run: who ran, what happened at each step, and how it ended."""
+
+    mission_id: str
+    provider: str
+    model: str
+    prompt_id: str
+    started_at: datetime
+    outcome: Outcome
+    pick: Pick | None
+    error: str | None
+    steps: tuple[Step, ...]
+
+
+def utc_now() -> datetime:
+    """The current time in UTC."""
+    return datetime.now(UTC)
+
+
+def run_shopper(
+    model: BaseChatModel,
+    model_ref: ModelRef,
+    prompt: Prompt,
+    mission: Mission,
+    view: FeedView,
+    *,
+    max_steps: int = DEFAULT_MAX_STEPS,
+    clock: Callable[[], datetime] = utc_now,
+    timer: Callable[[], float] = time.perf_counter,
+) -> RunRecord:
+    """Run one shopper on `mission` and return the record of the run.
+
+    `clock` gives the wall-clock start times; `timer` measures durations. `time.perf_counter` is a
+    monotonic timer: it never jumps when the system clock is adjusted. Tests pass fakes for both.
+    (The `*` in the signature makes every parameter after it keyword-only.)
+    """
+    started_at = clock()
+    tools = {tool.name: tool for tool in shopper_tools(view, mission)}
+    # `bind_tools` returns a model that sends the tools' schemas with every request.
+    bound = model.bind_tools(list(tools.values()))
+    messages: list[BaseMessage] = [
+        SystemMessage(content=prompt.text),
+        HumanMessage(content=mission.request),
+    ]
+    steps: list[Step] = []
+    pick: Pick | None = None
+
+    for _ in range(max_steps):
+        step_start = clock()
+        before = timer()
+        reply = bound.invoke(messages)
+        duration = timer() - before
+        messages.append(reply)
+        calls = tuple(_run_tool(tools, call) for call in reply.tool_calls)
+        messages.extend(message for message, _ in calls)
+        steps.append(_step(reply, step_start, duration, tuple(record for _, record in calls)))
+        pick = _accepted_pick(reply.tool_calls, calls)
+        if pick is not None:
+            break
+
+    return RunRecord(
+        mission_id=mission.id,
+        provider=model_ref.provider,
+        model=model_ref.model_id,
+        prompt_id=prompt.id,
+        started_at=started_at,
+        outcome=Outcome.STEP_LIMIT if pick is None else Outcome.PICKED,
+        pick=pick,
+        error=None,
+        steps=tuple(steps),
+    )
+
+
+def _run_tool(tools: Mapping[str, BaseTool], call: ToolCall) -> tuple[ToolMessage, ToolCallRecord]:
+    """Run one tool call; the ToolMessage goes back to the model, the record into the step."""
+    # Invoked with the whole call (not just its arguments), a tool returns a ToolMessage that
+    # carries the call's ID, which is how the model matches each result to its request.
+    message = tools[call["name"]].invoke(call)
+    content = str(message.content)
+    record = ToolCallRecord(
+        name=call["name"], args=MappingProxyType(dict(call["args"])), result=content
+    )
+    return message, record
+
+
+def _accepted_pick(
+    requested: list[ToolCall], calls: tuple[tuple[ToolMessage, ToolCallRecord], ...]
+) -> Pick | None:
+    """The pick from an accepted `submit_pick` call in this step, if there was one."""
+    for call, (_, record) in zip(requested, calls, strict=True):
+        if record.name == "submit_pick" and json.loads(record.result).get("accepted") is True:
+            return Pick.model_validate(call["args"])
+    return None
+
+
+def _step(
+    reply: AIMessage, started_at: datetime, duration: float, calls: tuple[ToolCallRecord, ...]
+) -> Step:
+    usage = reply.usage_metadata
+    details = usage.get("output_token_details") if usage else None
+    return Step(
+        started_at=started_at,
+        duration_seconds=duration,
+        text=reply.text,
+        tool_calls=calls,
+        input_tokens=usage["input_tokens"] if usage else None,
+        output_tokens=usage["output_tokens"] if usage else None,
+        reasoning_tokens=details.get("reasoning") if details else None,
+    )

@@ -7,7 +7,7 @@ connection: tests that need spans collect them in memory.
 ## 1. Dependencies and settings
 
 - [x] 1.1 Add `opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-http` and `openinference-semantic-conventions` with `uv add` (approved for this stage), checking their current documentation for `TracerProvider`, `BatchSpanProcessor`, `OTLPSpanExporter`, `InMemorySpanExporter` and the OpenInference attribute names in `design.md`. Verify: `uv sync --locked` succeeds, and the three packages import.
-- [ ] 1.2 First failing tests: with no settings, tracing is on with endpoint `http://127.0.0.1:6006/v1/traces` and log level `info`; `FEEDGAP_TRACING=off` turns it off; `FEEDGAP_TRACING=maybe` fails naming the setting and `on`, `off`; `FEEDGAP_TRACES_ENDPOINT` replaces the endpoint; `FEEDGAP_LOG_LEVEL=loud` fails naming the allowed levels; values come from `.env` as well as the environment. Implement the telemetry settings. Verify: the tests pass.
+- [x] 1.2 First failing tests: with no settings, tracing is on with endpoint `http://127.0.0.1:6006/v1/traces` and log level `info`; `FEEDGAP_TRACING=off` turns it off; `FEEDGAP_TRACING=maybe` fails naming the setting and `on`, `off`; `FEEDGAP_TRACES_ENDPOINT` replaces the endpoint; `FEEDGAP_LOG_LEVEL=loud` fails naming the allowed levels; values come from `.env` as well as the environment. Implement the telemetry settings. Verify: the tests pass.
 - [ ] 1.3 Add `data/runs/` to `.gitignore`, and document `FEEDGAP_TRACING`, `FEEDGAP_TRACES_ENDPOINT` and `FEEDGAP_LOG_LEVEL` in `.env.example`. Verify: `git check-ignore data/runs/feedgap.log.jsonl` prints the path.
 
 ## 2. Prices and cost

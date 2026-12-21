@@ -21,6 +21,7 @@ htmlcov/
 # Data: downloaded datasets and generated files are never committed
 data/downloads/
 data/generated/
+data/runs/
 *.db
 *.db-journal
 *.sqlite

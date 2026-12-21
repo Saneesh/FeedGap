@@ -1,18 +1,25 @@
 """FeedGap's command line."""
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import typer
 
 from feedgap.config.errors import ConfigError
+from feedgap.config.roles import Role
 from feedgap.config.settings import Settings, load_settings
 from feedgap.feed.jsonl import FeedError, import_feed
+from feedgap.models.clients import chat_model_for
 from feedgap.packs.pack import load_packs
+from feedgap.prompts.loader import load_prompt
 from feedgap.scan.compare import compare, expected_findings, findings_of
 from feedgap.scan.conflicts import check_feed_conflicts
 from feedgap.scan.gaps import scan_feed_gaps
 from feedgap.scan.report import comparison_report, findings_report
+from feedgap.shop.agent import DEFAULT_MAX_STEPS, SHOPPER_PROMPT_ID, run_shopper
+from feedgap.shop.missions import load_missions
+from feedgap.shop.report import run_header, run_report
+from feedgap.shop.view import FeedView
 from feedgap.synth.answer_key import AnswerKeyError, read_answer_key
 from feedgap.synth.write import DEFAULT_COUNT, DEFAULT_OUT, DEFAULT_SEED, write_catalog
 
@@ -88,3 +95,48 @@ def scan(
     if key:
         lines += comparison_report(compare(expected_findings(key), findings_of(gaps, conflicts)))
     typer.echo("\n".join(lines))
+
+
+@app.command("shop")
+def shop(
+    mission_id: Annotated[str, typer.Argument(help="The mission to run, such as shallow-washer.")],
+    feed: Annotated[Path, typer.Option(help="JSON Lines feed the shopper searches.")] = (
+        DEFAULT_OUT / "feed.jsonl"
+    ),
+    max_steps: Annotated[int, typer.Option(min=1, help="Most model calls the run may make.")] = (
+        DEFAULT_MAX_STEPS
+    ),
+) -> None:
+    """Run one AI shopper on a mission. Calls the configured persona model (one call per step)."""
+    # Everything that can be wrong is checked first, so a bad mission, feed or setting never costs
+    # a model call.
+    packs = load_packs()
+    missions = load_missions(packs=packs)
+    mission = missions.get(mission_id)
+    if mission is None:
+        _fail(f"There is no mission {mission_id!r}. Missions: {', '.join(missions)}.")
+    if not feed.is_file():
+        _fail(f"There is no feed at {feed}. Run `feedgap data generate` to make one.")
+    try:
+        products = import_feed(feed)
+        settings = load_settings()
+        # Building the client sends no request; it fails here for a provider with no client yet.
+        model = chat_model_for(Role.PERSONA, settings)
+    except FeedError as error:
+        _fail(str(error))
+    except ConfigError as error:
+        _fail("\n".join(["Configuration problems:", *(f"  - {p}" for p in error.problems)]))
+    model_ref = settings.models[Role.PERSONA]
+    prompt = load_prompt(SHOPPER_PROMPT_ID)
+    typer.echo("\n".join(run_header(mission, model_ref, prompt.id, max_steps)))
+    record = run_shopper(
+        model, model_ref, prompt, mission, FeedView.of(products, packs), max_steps=max_steps
+    )
+    typer.echo("\n".join(run_report(record)))
+
+
+# `NoReturn` tells pyright this function never returns, so after `_fail(...)` it knows the value
+# checked just before (the mission, say) can't be None.
+def _fail(message: str) -> NoReturn:
+    typer.echo(message, err=True)
+    raise typer.Exit(code=1)

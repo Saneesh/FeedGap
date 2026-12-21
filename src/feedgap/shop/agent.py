@@ -33,6 +33,9 @@ from feedgap.shop.view import FeedView
 
 DEFAULT_MAX_STEPS = 8
 
+# The prompt version the shopper runs with. A new prompt version is a new file and a change here.
+SHOPPER_PROMPT_ID = "shopper/v1"
+
 # Sent after a reply with no tool call, so a model that starts chatting gets back to work.
 REMINDER = (
     "Use the tools to check the catalog, or call submit_pick with your answer. "

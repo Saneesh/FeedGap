@@ -16,9 +16,9 @@ per stage. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Status
 
-In progress: **stage 1, data**. FeedGap generates a synthetic appliance catalog with planted feed
-problems and an answer key, and finds missing, implausible and conflicting values with code alone. No
-model is called yet.
+In progress: **stage 2, first agent**. FeedGap generates a synthetic appliance catalog with planted
+feed problems, finds missing, implausible and conflicting values with code alone, and runs one AI
+shopper on a customer's request against the feed.
 
 ## Setup
 
@@ -71,6 +71,37 @@ uv run feedgap scan data/generated/feed.jsonl --answer-key data/generated/answer
 The scan lists each product's gaps (`missing`, `invalid_unit`, `implausible`) and conflicts, counts
 them, and shows how many of the expected findings it found, missed and found in addition. Use
 `--seed` and `--count` on `data generate` for a different catalog.
+
+## Try the shopper
+
+The shopper is an AI agent: it gets a customer's request, searches the feed with tools, reads
+products, and submits a pick with the facts it could and couldn't confirm. It sees only the feed's
+structured attributes and text, the way an AI shopping assistant would, so a fact that is missing from
+the attributes can cost a product the sale.
+
+Each mission is a customer's request with its requirements, in
+[`src/feedgap/shop/data/missions.json`](src/feedgap/shop/data/missions.json):
+`slim-quiet-dishwasher`, `family-dishwasher`, `narrow-fridge-freezer`, `compact-quiet-fridge`,
+`big-drum-washer` and `shallow-washer`. See the options without calling a model:
+
+```bash
+uv run feedgap shop --help
+```
+
+Then run one mission on the catalog from "Try the data":
+
+```bash
+uv run feedgap shop shallow-washer
+```
+
+**This calls the model configured for the `persona` role**, using your Groq key: one call per step, at
+most 8 calls per run (change with `--max-steps`), each reply capped at 1024 tokens. The free tier is
+enough. The model must support tool use; Groq lists those models on its
+[tool use page](https://console.groq.com/docs/tool-use) under "Supported Models".
+
+It prints the model, prompt version and step limit first, then each step's tool calls and results,
+and finally the outcome (`picked`, `no_pick`, `step_limit` or `error`) with the pick and its reasons.
+Use `--feed` to run on another feed.
 
 ## Development
 

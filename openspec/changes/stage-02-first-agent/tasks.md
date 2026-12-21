@@ -38,7 +38,7 @@ new to Python, and each new library and agent tool states its purpose where it i
 ## 6. Shop command
 
 - [x] 6.1 First failing tests, with Typer's test runner and the scripted model swapped in for the real client: `feedgap shop <mission-id> --feed <tmp feed>` prints the model, prompt ID and step limit before the first call, then each step and the pick, and exits 0; an unknown mission exits non-zero listing the known IDs; a missing feed or invalid configuration exits non-zero; none of these makes a model call or network connection. Implement the command. Verify: the tests pass.
-- [ ] 6.2 Update `README.md`: the status line, and a "Try the shopper" section saying it calls the configured model, how many calls it may make, and which Groq models support tool use. Verify: the commands that need no model run as written.
+- [x] 6.2 Update `README.md`: the status line, and a "Try the shopper" section saying it calls the configured model, how many calls it may make, and which Groq models support tool use. Verify: the commands that need no model run as written.
 
 ## 7. Close the stage
 

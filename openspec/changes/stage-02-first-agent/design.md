@@ -123,12 +123,21 @@ instead of ending the run.
 
 ### Run record
 
-- Chosen: frozen dataclasses: `RunRecord` (mission, provider, model, prompt ID, start time, outcome,
-  pick, error, steps) and `Step` (the model call's start time and duration, the model's tool calls,
-  each tool's result, and input, output and reasoning tokens). Tokens come from the reply's
+- Chosen: frozen dataclasses: `RunRecord` (run ID, mission, provider, model, prompt ID, start time,
+  outcome, pick, error, steps) and `Step` (the reply's ID, the model call's start time and duration,
+  its finish reason, the model's tool calls, each tool's result, and input, output, reasoning and
+  cache-read tokens). Tokens come from the reply's
   `usage_metadata`; reasoning tokens from its `output_token_details`, which langchain-groq fills from
   Groq's `reasoning_tokens`. A count the provider doesn't report is `None`, not 0, so "not reported"
   and "none used" stay different.
+- The run ID is a random UUID, so records from many runs can be joined and told apart; stage 3 uses
+  it as the trace ID's anchor. The finish reason comes from the reply's `response_metadata`: `length`
+  means the reply hit the 1024-token cap, which otherwise looks like a confused model. Cache-read
+  tokens come from `usage_metadata`'s `input_token_details`.
+- The reply ID is the ID on the reply message. langchain-groq 1.2.1 doesn't pass on Groq's own
+  response ID (`chatcmpl-...`), so for Groq this is LangChain's per-call ID: unique, and enough to
+  join a step to its trace, but not searchable in Groq's console. Getting Groq's ID would mean
+  overriding ChatGroq's private methods, which break on upgrades.
 - Start times are UTC wall-clock times, for slicing runs by date. Durations come from a monotonic
   timer, which never jumps when the system clock is adjusted. Both are passed into the loop, so tests
   use a fake clock and timer and get exact values.

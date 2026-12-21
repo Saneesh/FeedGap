@@ -56,20 +56,31 @@ reminder to use the tools or submit a pick, and counts as a step.
 - **THEN** the next model call includes a reminder to use the tools or submit a pick
 
 ### Requirement: Run record
-Every run SHALL return its mission ID, the provider, the model, the prompt ID, the time it started
-(UTC), the outcome, the pick if any, and each step. A step SHALL hold its tool calls and results, the
-time its model call started (UTC), how long the model call took, and the input, output and reasoning
-tokens the provider reported. A count the provider didn't report SHALL be empty, not zero.
+Every run SHALL return a run ID unique to that run, its mission ID, the provider, the model, the
+prompt ID, the time it started (UTC), the outcome, the pick if any, and each step.
 
 #### Scenario: Record of a picked run
 - **WHEN** a run searches, reads a product and then picks it
 - **THEN** its record has 3 steps, provider `groq`, the prompt ID `shopper/v1`, outcome `picked`, and
   each step's start time, model call duration and token counts
 
+#### Scenario: Each run has its own ID
+- **WHEN** the same mission runs twice
+- **THEN** the two records have different run IDs
+
+### Requirement: Step record
+Each step SHALL hold its tool calls and results, its reply's ID, when its model call started (UTC),
+how long the call took, the finish reason, and the input, output, reasoning and cache-read input
+tokens, as the provider reported them. A value the provider didn't report SHALL be empty, not zero.
+
 #### Scenario: Timing comes from the clock
 - **WHEN** a run uses a test clock that advances 2 seconds during each model call
 - **THEN** every step's model call duration is 2 seconds, and each step's start time is later than
   the one before
+
+#### Scenario: Reply cut off by the token cap
+- **WHEN** the provider reports finish reason `length` and 120 cache-read input tokens for a step
+- **THEN** that step records finish reason `length` and 120 cache-read tokens, and its reply ID
 
 #### Scenario: Reasoning tokens not reported
 - **WHEN** the provider reports input and output tokens but no reasoning tokens

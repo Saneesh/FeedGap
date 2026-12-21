@@ -181,3 +181,28 @@ def test_provider_without_a_client_fails_cleanly(
     assert result.exit_code == 1
     assert "langchain-anthropic" in result.output
     assert "sk-ant-test-secret" not in result.output
+
+
+@pytest.mark.usefixtures("configured")
+def test_a_failed_model_call_exits_1(monkeypatch: pytest.MonkeyPatch, feed: Path) -> None:
+    use_model(
+        monkeypatch, ScriptedChatModel(replies=[tool_reply(SEARCH), RuntimeError("rate limited")])
+    )
+
+    result = runner.invoke(cli.app, ["shop", MISSION, "--feed", str(feed)])
+
+    assert result.exit_code == 1
+    assert "Step 1" in result.stdout
+    assert "Outcome:  error" in result.stdout
+    assert "RuntimeError: rate limited" in result.stdout
+
+
+@pytest.mark.usefixtures("configured")
+def test_no_pick_exits_0(monkeypatch: pytest.MonkeyPatch, feed: Path) -> None:
+    no_pick = ("submit_pick", {"unconfirmed": ["noise"], "reasons": "None lists its noise."})
+    use_model(monkeypatch, ScriptedChatModel(replies=[tool_reply(no_pick)]))
+
+    result = runner.invoke(cli.app, ["shop", MISSION, "--feed", str(feed)])
+
+    assert result.exit_code == 0, result.output
+    assert "Outcome:  no_pick" in result.stdout

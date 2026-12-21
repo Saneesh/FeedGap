@@ -16,7 +16,7 @@ from feedgap.scan.compare import compare, expected_findings, findings_of
 from feedgap.scan.conflicts import check_feed_conflicts
 from feedgap.scan.gaps import scan_feed_gaps
 from feedgap.scan.report import comparison_report, findings_report
-from feedgap.shop.agent import DEFAULT_MAX_STEPS, SHOPPER_PROMPT_ID, run_shopper
+from feedgap.shop.agent import DEFAULT_MAX_STEPS, SHOPPER_PROMPT_ID, Outcome, run_shopper
 from feedgap.shop.missions import load_missions
 from feedgap.shop.report import run_header, run_report
 from feedgap.shop.view import FeedView
@@ -133,6 +133,9 @@ def shop(
         model, model_ref, prompt, mission, FeedView.of(products, packs), max_steps=max_steps
     )
     typer.echo("\n".join(run_report(record)))
+    # A shopper that finds nothing still answered; only a failed model call is a failed command.
+    if record.outcome is Outcome.ERROR:
+        raise typer.Exit(code=1)
 
 
 # `NoReturn` tells pyright this function never returns, so after `_fail(...)` it knows the value

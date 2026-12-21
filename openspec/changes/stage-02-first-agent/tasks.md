@@ -33,7 +33,7 @@ new to Python, and each new library and agent tool states its purpose where it i
 - [x] 5.3 First failing tests: a model that only searches stops at `step_limit` after `max_steps` calls; two tool calls in one reply both run before the next call; a text-only reply is followed by the reminder and counts as a step; a pick with no product ends `no_pick`. Implement what the tests show is missing. Verify: the tests pass.
 - [x] 5.4 First failing tests: a pick for an unknown product returns an error to the model and the run continues to a valid pick; invalid `submit_pick` arguments return a validation error; a model call that raises ends the run `error` with the steps so far and the error text. Implement what the tests show is missing. Verify: the tests pass.
 
-- [ ] 5.5 First failing tests: every run has a run ID, and two runs of the same mission have different ones; each step records its reply's ID, the finish reason and the cache-read input tokens from the reply, empty when not reported; a reply cut off at the token cap records finish reason `length`. Implement the fields. Verify: the tests pass.
+- [x] 5.5 First failing tests: every run has a run ID, and two runs of the same mission have different ones; each step records its reply's ID, the finish reason and the cache-read input tokens from the reply, empty when not reported; a reply cut off at the token cap records finish reason `length`. Implement the fields. Verify: the tests pass.
 
 ## 6. Shop command
 

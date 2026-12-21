@@ -61,8 +61,14 @@ def tool_reply(
     input_tokens: int | None = None,
     output_tokens: int | None = None,
     reasoning_tokens: int | None = None,
+    cache_read_tokens: int | None = None,
+    reply_id: str | None = None,
+    finish_reason: str | None = None,
 ) -> AIMessage:
-    """A reply asking for `calls`, each `(tool name, arguments)`, with optional token usage."""
+    """A reply asking for `calls`, each `(tool name, arguments)`, with optional usage and metadata.
+
+    Usage, reply ID and finish reason are shaped the way langchain-groq reports them.
+    """
     tool_calls = [
         {"name": name, "args": args, "id": f"call-{index}", "type": "tool_call"}
         for index, (name, args) in enumerate(calls, start=1)
@@ -76,4 +82,13 @@ def tool_reply(
         }
         if reasoning_tokens is not None:
             usage["output_token_details"] = {"reasoning": reasoning_tokens}
-    return AIMessage(content="", tool_calls=tool_calls, usage_metadata=usage)
+        if cache_read_tokens is not None:
+            usage["input_token_details"] = {"cache_read": cache_read_tokens}
+    metadata = {"finish_reason": finish_reason} if finish_reason else {}
+    return AIMessage(
+        content="",
+        id=reply_id,
+        tool_calls=tool_calls,
+        usage_metadata=usage,
+        response_metadata=metadata,
+    )

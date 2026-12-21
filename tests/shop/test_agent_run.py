@@ -251,3 +251,49 @@ def test_model_error_ends_the_run_with_the_steps_so_far(view: FeedView) -> None:
     assert "429 rate limit reached" in record.error
     assert len(record.steps) == 1
     assert record.pick is None
+
+
+def test_every_run_has_its_own_run_id(view: FeedView) -> None:
+    first = run(ScriptedChatModel(replies=[tool_reply(PICK)]), view)
+    second = run(ScriptedChatModel(replies=[tool_reply(PICK)]), view)
+
+    assert first.run_id
+    assert first.run_id != second.run_id
+
+
+def test_step_records_reply_id_finish_reason_and_cache_reads(view: FeedView) -> None:
+    reply = tool_reply(
+        PICK,
+        input_tokens=900,
+        output_tokens=50,
+        cache_read_tokens=120,
+        reply_id="reply-1",
+        finish_reason="tool_calls",
+    )
+
+    step = run(ScriptedChatModel(replies=[reply]), view).steps[0]
+
+    assert step.reply_id == "reply-1"
+    assert step.finish_reason == "tool_calls"
+    assert step.cache_read_tokens == 120
+
+
+def test_unreported_finish_reason_and_cache_reads_are_empty(view: FeedView) -> None:
+    step = run(ScriptedChatModel(replies=[tool_reply(PICK, input_tokens=9, output_tokens=5)]), view)
+
+    assert step.steps[0].finish_reason is None
+    assert step.steps[0].cache_read_tokens is None
+    # LangChain gives every reply an ID when the provider doesn't.
+    assert step.steps[0].reply_id
+
+
+def test_reply_cut_off_at_the_token_cap_records_length(view: FeedView) -> None:
+    cut_off = AIMessage(
+        content="The best dishwasher for you is", response_metadata={"finish_reason": "length"}
+    )
+    model = ScriptedChatModel(replies=[cut_off, tool_reply(PICK)])
+
+    record = run(model, view)
+
+    assert record.steps[0].finish_reason == "length"
+    assert record.outcome is Outcome.PICKED

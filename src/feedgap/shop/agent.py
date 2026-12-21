@@ -11,6 +11,7 @@ model call took, the tokens it used, and how the run ended.
 
 import json
 import time
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -61,22 +62,28 @@ class ToolCallRecord:
 class Step:
     """One model call and the tool calls it asked for.
 
-    A token count is None when the provider didn't report it, which is not the same as 0 used.
+    A value is None when the provider didn't report it; for a token count that is not the same as
+    0 used. `finish_reason` says why the reply ended: `tool_calls`, `stop`, or `length` when it hit
+    the output token cap. `reply_id` is the ID on the reply message (see the design for Groq).
     """
 
+    reply_id: str | None
     started_at: datetime
     duration_seconds: float
+    finish_reason: str | None
     text: str
     tool_calls: tuple[ToolCallRecord, ...]
     input_tokens: int | None
     output_tokens: int | None
     reasoning_tokens: int | None
+    cache_read_tokens: int | None
 
 
 @dataclass(frozen=True)
 class RunRecord:
     """Everything about one run: who ran, what happened at each step, and how it ended."""
 
+    run_id: str
     mission_id: str
     provider: str
     model: str
@@ -110,6 +117,8 @@ def run_shopper(
     monotonic timer: it never jumps when the system clock is adjusted. Tests pass fakes for both.
     (The `*` in the signature makes every parameter after it keyword-only.)
     """
+    # A random UUID: unique without any coordination, so records from many runs never collide.
+    run_id = str(uuid.uuid4())
     started_at = clock()
     tools = {tool.name: tool for tool in shopper_tools(view, mission)}
     # `bind_tools` returns a model that sends the tools' schemas with every request.
@@ -144,6 +153,7 @@ def run_shopper(
             break
 
     return RunRecord(
+        run_id=run_id,
         mission_id=mission.id,
         provider=model_ref.provider,
         model=model_ref.model_id,
@@ -194,13 +204,18 @@ def _step(
     reply: AIMessage, started_at: datetime, duration: float, calls: tuple[ToolCallRecord, ...]
 ) -> Step:
     usage = reply.usage_metadata
-    details = usage.get("output_token_details") if usage else None
+    output_details = usage.get("output_token_details") if usage else None
+    input_details = usage.get("input_token_details") if usage else None
+    finish_reason = reply.response_metadata.get("finish_reason")
     return Step(
+        reply_id=reply.id,
         started_at=started_at,
         duration_seconds=duration,
+        finish_reason=str(finish_reason) if finish_reason is not None else None,
         text=reply.text,
         tool_calls=calls,
         input_tokens=usage["input_tokens"] if usage else None,
         output_tokens=usage["output_tokens"] if usage else None,
-        reasoning_tokens=details.get("reasoning") if details else None,
+        reasoning_tokens=output_details.get("reasoning") if output_details else None,
+        cache_read_tokens=input_details.get("cache_read") if input_details else None,
     )

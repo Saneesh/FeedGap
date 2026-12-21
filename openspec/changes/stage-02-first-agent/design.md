@@ -95,6 +95,18 @@ were left out" would be kinder than real feeds are, so the result doesn't say.
 - Alternative: let search also match description text. That would hide exactly the problem FeedGap
   measures. Keyword search arrives in stage 4 as a deliberate, measured change.
 
+The `search_products` description tells the model "It searches structured attributes only, not titles
+or descriptions." It stays: it is true, it matches what the shopper sees (attributes for search, text
+when reading a product), and it lets a pick list a fact found only in text as unconfirmed.
+- Trade-off: the sentence may nudge a strong model to read every product and so work around a gap,
+  which would make a gap cost less in the simulation than it does in the feed. Strong and small models
+  may react to it differently.
+- Alternative: leave the limit unstated, for a more naive shopper. Rejected for now: a tool
+  description should not hide how the tool works.
+- Stage 6 experiment: run the same missions with and without the sentence, and compare how often a
+  product with a gap is still picked and how many runs reach the step limit. Changing a tool
+  description is treated like a prompt change: a new version and an eval run.
+
 Tool results are JSON text. Errors are results too (`{"error": "..."}`), so a bad call teaches the model
 instead of ending the run.
 

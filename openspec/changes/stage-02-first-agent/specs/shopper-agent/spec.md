@@ -107,3 +107,11 @@ model call, when the configuration, feed or mission is invalid.
 #### Scenario: Run with a fake model
 - **WHEN** the command runs with a scripted model that searches and picks
 - **THEN** it prints the model, the prompt ID, the step limit, each step and the pick, and exits 0
+
+### Requirement: Shop command exit code
+After a run, `feedgap shop` SHALL exit 0 when the run ends `picked`, `no_pick` or `step_limit`, and 1
+when it ends `error`, so a script can tell a failed model call from a shopper's answer.
+
+#### Scenario: Model call fails
+- **WHEN** the command runs with a scripted model whose call raises an error
+- **THEN** it prints the steps so far, the outcome `error` and the error text, and exits 1

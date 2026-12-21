@@ -120,11 +120,18 @@ def run_shopper(
     ]
     steps: list[Step] = []
     pick: Pick | None = None
+    error: str | None = None
 
     for _ in range(max_steps):
         step_start = clock()
         before = timer()
-        reply = bound.invoke(messages)
+        try:
+            reply = bound.invoke(messages)
+        # The client has already retried (see `models/clients.py`). Any failure left ends the run
+        # cleanly, keeping its steps, rather than losing them in a crash.
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            break
         duration = timer() - before
         messages.append(reply)
         calls = tuple(_run_tool(tools, call) for call in reply.tool_calls)
@@ -142,9 +149,9 @@ def run_shopper(
         model=model_ref.model_id,
         prompt_id=prompt.id,
         started_at=started_at,
-        outcome=_outcome(pick),
+        outcome=Outcome.ERROR if error else _outcome(pick),
         pick=pick,
-        error=None,
+        error=error,
         steps=tuple(steps),
     )
 
@@ -159,7 +166,13 @@ def _run_tool(tools: Mapping[str, BaseTool], call: ToolCall) -> tuple[ToolMessag
     """Run one tool call; the ToolMessage goes back to the model, the record into the step."""
     # Invoked with the whole call (not just its arguments), a tool returns a ToolMessage that
     # carries the call's ID, which is how the model matches each result to its request.
-    message = tools[call["name"]].invoke(call)
+    tool = tools.get(call["name"])
+    if tool is None:
+        known = ", ".join(tools)
+        error = {"error": f"There is no tool {call['name']!r}. Your tools: {known}."}
+        message = ToolMessage(content=json.dumps(error), tool_call_id=call["id"] or "")
+    else:
+        message = tool.invoke(call)
     content = str(message.content)
     record = ToolCallRecord(
         name=call["name"], args=MappingProxyType(dict(call["args"])), result=content

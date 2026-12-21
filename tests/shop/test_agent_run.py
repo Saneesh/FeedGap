@@ -201,3 +201,53 @@ def test_pick_with_no_product_ends_no_pick(view: FeedView) -> None:
     assert record.pick is not None
     assert record.pick.product_id is None
     assert record.pick.unconfirmed == ("width at most 45 cm",)
+
+
+def test_pick_of_unknown_product_is_returned_to_the_model_and_the_run_continues(
+    view: FeedView,
+) -> None:
+    unknown = ("submit_pick", {"product_id": "DW-999", "reasons": "It fits."})
+    model = ScriptedChatModel(replies=[tool_reply(unknown), tool_reply(PICK)])
+
+    record = run(model, view)
+
+    assert "'DW-999'" in json.loads(record.steps[0].tool_calls[0].result)["error"]
+    assert "DW-999" in str(model.received[1][-1].content)
+    assert record.outcome is Outcome.PICKED
+    assert len(record.steps) == 2
+
+
+def test_invalid_pick_arguments_return_a_validation_error(view: FeedView) -> None:
+    no_reasons = ("submit_pick", {"product_id": "DW-001"})
+    model = ScriptedChatModel(replies=[tool_reply(no_reasons), tool_reply(PICK)])
+
+    record = run(model, view)
+
+    assert "reasons" in json.loads(record.steps[0].tool_calls[0].result)["error"]
+    assert record.outcome is Outcome.PICKED
+    assert len(record.steps) == 2
+    assert record.pick is not None
+    assert record.pick.reasons == "It fits the gap."
+
+
+def test_call_to_an_unknown_tool_is_an_error_result(view: FeedView) -> None:
+    model = ScriptedChatModel(replies=[tool_reply(("buy_now", {"id": "DW-001"})), tool_reply(PICK)])
+
+    record = run(model, view)
+
+    error = json.loads(record.steps[0].tool_calls[0].result)["error"]
+    assert "'buy_now'" in error
+    assert "submit_pick" in error
+    assert record.outcome is Outcome.PICKED
+
+
+def test_model_error_ends_the_run_with_the_steps_so_far(view: FeedView) -> None:
+    model = ScriptedChatModel(replies=[tool_reply(SEARCH), RuntimeError("429 rate limit reached")])
+
+    record = run(model, view)
+
+    assert record.outcome is Outcome.ERROR
+    assert record.error is not None
+    assert "429 rate limit reached" in record.error
+    assert len(record.steps) == 1
+    assert record.pick is None

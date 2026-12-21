@@ -123,10 +123,23 @@ instead of ending the run.
 
 ### Run record
 
-- Chosen: frozen dataclasses: `RunRecord` (mission, model, prompt ID, outcome, pick, error, steps) and
-  `Step` (the model's tool calls, each tool's result, token counts). Tokens come from the reply's
-  `usage_metadata` and are empty when the provider doesn't report them.
-- This is what stage 3 turns into traces and costs, and what stage 5 aggregates.
+- Chosen: frozen dataclasses: `RunRecord` (mission, provider, model, prompt ID, start time, outcome,
+  pick, error, steps) and `Step` (the model call's start time and duration, the model's tool calls,
+  each tool's result, and input, output and reasoning tokens). Tokens come from the reply's
+  `usage_metadata`; reasoning tokens from its `output_token_details`, which langchain-groq fills from
+  Groq's `reasoning_tokens`. A count the provider doesn't report is `None`, not 0, so "not reported"
+  and "none used" stay different.
+- Start times are UTC wall-clock times, for slicing runs by date. Durations come from a monotonic
+  timer, which never jumps when the system clock is adjusted. Both are passed into the loop, so tests
+  use a fake clock and timer and get exact values.
+- Time to first token is not recorded: the loop waits for whole replies rather than streaming them,
+  and for a batch simulation the duration of the whole call is the number that matters.
+- Why these fields now: the user wants to debug runs by slicing on prompt version, provider, outcome,
+  date, tokens and latency (stage 3 adds cost, stage 5 personas). Recording them from the first run
+  means stage 3's traces carry them without changing the loop.
+  - Alternative: add timing in stage 3 with the tracing. Rejected: every run before then would lack
+    it, and the loop would change twice.
+- This is what stage 3 turns into traces, metrics and costs, and what stage 5 aggregates.
 
 ### Testing with a scripted fake model
 

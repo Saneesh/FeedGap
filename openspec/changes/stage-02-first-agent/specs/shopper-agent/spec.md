@@ -56,13 +56,24 @@ reminder to use the tools or submit a pick, and counts as a step.
 - **THEN** the next model call includes a reminder to use the tools or submit a pick
 
 ### Requirement: Run record
-Every run SHALL return its mission ID, the model, the prompt ID, the outcome, the pick if any, each
-step's tool calls and results, and the input and output tokens the provider reported for each step.
+Every run SHALL return its mission ID, the provider, the model, the prompt ID, the time it started
+(UTC), the outcome, the pick if any, and each step. A step SHALL hold its tool calls and results, the
+time its model call started (UTC), how long the model call took, and the input, output and reasoning
+tokens the provider reported. A count the provider didn't report SHALL be empty, not zero.
 
 #### Scenario: Record of a picked run
 - **WHEN** a run searches, reads a product and then picks it
-- **THEN** its record has 3 steps, the prompt ID `shopper/v1`, outcome `picked`, and the token counts of
-  each step
+- **THEN** its record has 3 steps, provider `groq`, the prompt ID `shopper/v1`, outcome `picked`, and
+  each step's start time, model call duration and token counts
+
+#### Scenario: Timing comes from the clock
+- **WHEN** a run uses a test clock that advances 2 seconds during each model call
+- **THEN** every step's model call duration is 2 seconds, and each step's start time is later than
+  the one before
+
+#### Scenario: Reasoning tokens not reported
+- **WHEN** the provider reports input and output tokens but no reasoning tokens
+- **THEN** the step's reasoning token count is empty
 
 ### Requirement: A model error ends the run cleanly
 When the model call fails after the client's own retries, the run SHALL end with outcome `error` and the

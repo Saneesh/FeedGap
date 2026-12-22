@@ -6,7 +6,7 @@ structured form, for checking the shopper's pick now and for classifying losses 
 
 import json
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from importlib.resources import files
 from pathlib import Path
 
@@ -79,24 +79,35 @@ def _check(
             f"{name}: {'.'.join(str(part) for part in detail['loc'])}: {detail['msg']}"
             for detail in error.errors()
         )
-    pack = packs.get(mission.category)
-    if pack is None:
-        return None, (
-            f"{name}: unknown category {mission.category!r}. Known: {', '.join(sorted(packs))}.",
-        )
-    # A conditional comprehension: keep only the requirements that have a problem.
-    problems = tuple(
-        f"{name}: {problem}"
-        for requirement in mission.requirements
-        if (problem := filter_problem(requirement, pack)) is not None
-    )
+    problems = requirement_problems(name, mission.category, mission.requirements, packs)
     return (None if problems else mission), problems
 
 
-def _duplicates(missions: tuple[Mission, ...]) -> tuple[str, ...]:
-    counts = Counter(mission.id for mission in missions)
+def requirement_problems(
+    name: str, category: str, requirements: Sequence[Filter], packs: Mapping[str, CategoryPack]
+) -> tuple[str, ...]:
+    """Why `requirements` can't apply to `category`, each prefixed with `name`: an unknown
+    category, or a requirement its pack rejects. Shared by missions and retrieval queries."""
+    pack = packs.get(category)
+    if pack is None:
+        return (f"{name}: unknown category {category!r}. Known: {', '.join(sorted(packs))}.",)
+    # A conditional comprehension: keep only the requirements that have a problem.
     return tuple(
-        f"Mission ID {mission_id!r} appears {count} times."
-        for mission_id, count in counts.items()
+        f"{name}: {problem}"
+        for requirement in requirements
+        if (problem := filter_problem(requirement, pack)) is not None
+    )
+
+
+def duplicate_ids(kind: str, ids: Iterable[str]) -> tuple[str, ...]:
+    """One problem per ID that appears more than once, such as "Mission ID 'x' appears 2 times"."""
+    counts = Counter(ids)
+    return tuple(
+        f"{kind} ID {item_id!r} appears {count} times."
+        for item_id, count in counts.items()
         if count > 1
     )
+
+
+def _duplicates(missions: tuple[Mission, ...]) -> tuple[str, ...]:
+    return duplicate_ids("Mission", (mission.id for mission in missions))

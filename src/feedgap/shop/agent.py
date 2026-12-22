@@ -26,7 +26,8 @@ from langchain_core.messages.tool import ToolCall
 from langchain_core.tools import BaseTool
 
 from feedgap.config.model_ref import ModelRef
-from feedgap.gateway.gateway import CallContext, CallResult, Gateway
+from feedgap.gateway.context import CallContext
+from feedgap.gateway.gateway import CallResult, Gateway
 from feedgap.pricing.prices import PriceFile
 from feedgap.prompts.loader import Prompt
 from feedgap.retrieval.embeddings import Embedder

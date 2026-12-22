@@ -10,7 +10,7 @@ from decimal import Decimal
 from langchain_core.messages import AIMessage, BaseMessage
 
 from feedgap.config.model_ref import ModelRef
-from feedgap.gateway.gateway import CallContext
+from feedgap.gateway.context import CallContext
 from feedgap.pricing.prices import ModelPrice
 from feedgap.shop.run_context import RunContext
 

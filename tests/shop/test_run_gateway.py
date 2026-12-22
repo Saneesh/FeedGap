@@ -10,7 +10,8 @@ from scripted_model import ScriptedChatModel, tool_reply
 from test_agent_run import MISSION, MODEL, PICK, PROMPT, READ, SEARCH, fake_clock, fake_timer
 from test_run_cost import PRICES
 
-from feedgap.gateway.gateway import CallContext, CallResult, ChatCall, Gateway
+from feedgap.gateway.context import CallContext
+from feedgap.gateway.gateway import CallResult, ChatCall, Gateway
 from feedgap.gateway.rate_limit import RateLimiter
 from feedgap.gateway.retry import RetryPolicy
 from feedgap.pricing.prices import ModelPrice

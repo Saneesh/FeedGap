@@ -29,6 +29,10 @@ MAX_RETRIES = 0
 # The longest reply one call may produce, in tokens. This bounds the cost of a call.
 MAX_OUTPUT_TOKENS = 1024
 
+# Temperature 0 asks for the most likely reply every time, so a simulation repeats as far as the
+# provider allows. ChatGroq sends 1e-8 instead of exactly 0 (a Groq API workaround).
+TEMPERATURE = 0
+
 # Providers the configuration accepts but that have no client yet, and the package to add one.
 _PACKAGE_FOR_PROVIDER: dict[str, str] = {
     "openai": "langchain-openai",
@@ -58,9 +62,7 @@ def _groq(model: ModelRef, settings: Settings) -> ChatGroq:
     return ChatGroq(
         model=model.model_id,
         api_key=settings.api_keys["groq"],
-        # Temperature 0 asks for the most likely reply every time, so a simulation repeats as far
-        # as the provider allows. ChatGroq sends 1e-8 instead of exactly 0 (a Groq API workaround).
-        temperature=0,
+        temperature=TEMPERATURE,
         timeout=TIMEOUT_SECONDS,
         max_retries=MAX_RETRIES,
         max_tokens=MAX_OUTPUT_TOKENS,

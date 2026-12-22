@@ -18,14 +18,14 @@ from typing import Protocol
 
 from langchain_core.messages import AIMessage, BaseMessage
 
-from feedgap.config.model_ref import ModelRef
+from feedgap.gateway.cache import ResponseCache, cache_key
+from feedgap.gateway.context import CallContext
 from feedgap.gateway.estimate import estimated_input_tokens
 from feedgap.gateway.rate_limit import RateLimiter
 from feedgap.gateway.retry import RetryPolicy, call_with_retries
-from feedgap.models.clients import MAX_OUTPUT_TOKENS
+from feedgap.models.clients import MAX_OUTPUT_TOKENS, TEMPERATURE
 from feedgap.pricing.cost import call_cost
 from feedgap.pricing.prices import ModelPrice
-from feedgap.shop.run_context import RunContext
 
 
 class ChatCall(Protocol):
@@ -36,22 +36,6 @@ class ChatCall(Protocol):
     """
 
     def invoke(self, input: list[BaseMessage]) -> AIMessage: ...  # noqa: A002 - Runnable's name
-
-
-@dataclass(frozen=True)
-class CallContext:
-    """Who is calling: the run and its context, plus the model and its tools.
-
-    The model and the tools' fingerprint are part of what makes two calls the same call, for the
-    cache; `tools_chars`, the length of the tool schemas, goes into the call's token estimate. The
-    rest labels the call in logs and spans.
-    """
-
-    run_id: str
-    model: ModelRef
-    tools_fingerprint: str
-    tools_chars: int
-    run: RunContext
 
 
 @dataclass(frozen=True)
@@ -100,7 +84,8 @@ def token_counts(reply: AIMessage) -> TokenCounts:
 class Gateway:
     """The one point every model call goes through. Shared by every run in the process.
 
-    Each part is optional: without `limiter` there is no rate limit. `max_output_tokens` is the
+    Each part is optional: without `limiter` there is no rate limit, and without `cache` every call
+    goes to the provider. `max_output_tokens` is the
     client's cap on a reply, the most output a call can use. `sleep` and `random` are passed in so
     that tests never wait and their jitter is fixed.
     """
@@ -110,13 +95,17 @@ class Gateway:
         *,
         retry: RetryPolicy | None = None,
         limiter: RateLimiter | None = None,
+        cache: ResponseCache | None = None,
         max_output_tokens: int = MAX_OUTPUT_TOKENS,
         sleep: Callable[[float], None] = time.sleep,
         random: Callable[[], float] = random_module.random,
     ) -> None:
         self._retry = retry or RetryPolicy()
         self._limiter = limiter
+        self._cache = cache
         self._max_output_tokens = max_output_tokens
+        # The settings every client is built with; part of what makes a call the same call.
+        self._call_settings = {"temperature": TEMPERATURE, "max_tokens": max_output_tokens}
         self._sleep = sleep
         self._random = random
 
@@ -132,6 +121,11 @@ class Gateway:
         `price` is the model's price, or None when it is unpriced. An error the call can't get past
         is raised to the caller, which ends the run.
         """
+        key = cache_key(messages, context, self._call_settings) if self._cache else None
+        if self._cache and key:
+            cached = self._cache.get(key)
+            if cached is not None:
+                return _from_cache(cached)
         estimate = (
             estimated_input_tokens(messages, tools_chars=context.tools_chars)
             + self._max_output_tokens
@@ -157,6 +151,8 @@ class Gateway:
         reply, attempts = call_with_retries(
             attempt, self._retry, sleep=self._sleep, random=self._random
         )
+        if self._cache and key:
+            self._cache.put(key, reply)
         tokens = token_counts(reply)
         return CallResult(
             reply=reply,
@@ -178,3 +174,16 @@ def _reported_total(tokens: TokenCounts) -> int | None:
     if tokens.input is None or tokens.output is None:
         return None
     return tokens.input + tokens.output
+
+
+def _from_cache(reply: AIMessage) -> CallResult:
+    """A cached reply: no attempt, no wait, no cost, but its own token counts, so a report can
+    still say how big the call was."""
+    return CallResult(
+        reply=reply,
+        tokens=token_counts(reply),
+        cost=Decimal(0),
+        attempts=0,
+        rate_limit_wait_seconds=0.0,
+        cached=True,
+    )

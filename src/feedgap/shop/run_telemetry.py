@@ -9,10 +9,13 @@ The order of calls for one run:
 
     with telemetry.run(...) as run:                   # the run starts
         with run.model_call(1, messages) as call:     # one model call
+            call.waited(2.0)                          # any rate-limit waits and retries, as
+            call.retried(1, error, 1.0)               #   the gateway meets them
             call.replied(reply, step)                 # or call.failed(error)
         with call.tool_call(tool_call) as tool:       # after the model call, nested under it
             tool.finished(record, is_error=False)
         ...
+        run.budget_reached(3, spent, cap, most)       # a call refused for the budget: no span
         run.finished(record)                          # the run's record, before the run ends
 """
 
@@ -25,6 +28,7 @@ from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from decimal import Decimal
 
     from langchain_core.messages import AIMessage, BaseMessage
     from langchain_core.messages.tool import ToolCall
@@ -45,7 +49,18 @@ class ToolCallTelemetry(Protocol):
 
 
 class ModelCallTelemetry(Protocol):
-    """One model call, and the tool calls its reply asked for."""
+    """One model call, and the tool calls its reply asked for.
+
+    It is also the gateway's `CallObserver`: `waited` and `retried` are its methods.
+    """
+
+    def waited(self, wait_seconds: float) -> None:
+        """An attempt waited this long for room in the shared rate limit."""
+        ...
+
+    def retried(self, attempt: int, error: str, wait_seconds: float) -> None:
+        """Attempt `attempt` failed with `error`; the next is sent after `wait_seconds`."""
+        ...
 
     def replied(self, reply: AIMessage, step: Step) -> None:
         """The model replied. `step` holds its tokens, cost and timing, without tool calls yet."""
@@ -74,6 +89,12 @@ class RunTelemetry(Protocol):
         """One model call, sent `messages`. The block covers the call only."""
         ...
 
+    def budget_reached(
+        self, step_number: int, spent: Decimal, cap: Decimal, most_next_call: Decimal
+    ) -> None:
+        """The gateway refused call `step_number`: it could take the run past its cap."""
+        ...
+
     def finished(self, record: RunRecord) -> None:
         """The run's record, once it is complete."""
         ...
@@ -100,6 +121,12 @@ class _NoToolCall:
 
 
 class _NoModelCall:
+    def waited(self, wait_seconds: float) -> None:
+        pass
+
+    def retried(self, attempt: int, error: str, wait_seconds: float) -> None:
+        pass
+
     def replied(self, reply: AIMessage, step: Step) -> None:
         pass
 
@@ -118,6 +145,11 @@ class _NoRun:
         self, step_number: int, messages: Sequence[BaseMessage]
     ) -> AbstractContextManager[ModelCallTelemetry]:
         return nullcontext(_NoModelCall())
+
+    def budget_reached(
+        self, step_number: int, spent: Decimal, cap: Decimal, most_next_call: Decimal
+    ) -> None:
+        pass
 
     def finished(self, record: RunRecord) -> None:
         pass

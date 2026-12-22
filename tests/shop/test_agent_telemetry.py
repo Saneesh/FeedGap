@@ -2,6 +2,7 @@
 
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
+from decimal import Decimal
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage
@@ -31,6 +32,12 @@ class RecordingModelCall:
     def __init__(self, events: list[Event]) -> None:
         self.events = events
 
+    def waited(self, wait_seconds: float) -> None:
+        self.events.append(("rate_limit_waited", wait_seconds))
+
+    def retried(self, attempt: int, error: str, wait_seconds: float) -> None:
+        self.events.append(("model_call_retried", attempt))
+
     def replied(self, reply: AIMessage, step: Step) -> None:
         self.events.append(("model_call_replied", step.input_tokens))
 
@@ -56,6 +63,11 @@ class RecordingRun:
         self.events.append(("model_call_started", step_number, len(messages)))
         yield RecordingModelCall(self.events)
         self.events.append(("model_call_ended", step_number))
+
+    def budget_reached(
+        self, step_number: int, spent: Decimal, cap: Decimal, most_next_call: Decimal
+    ) -> None:
+        self.events.append(("budget_reached", step_number))
 
     def finished(self, record: RunRecord) -> None:
         self.events.append(("run_finished", record.outcome))

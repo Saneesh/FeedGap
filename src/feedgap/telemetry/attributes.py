@@ -70,7 +70,13 @@ def step_attributes(step_number: int, step: Step) -> Attributes:
         # Attributes can't hold a Decimal. A float is exact enough for display in Phoenix; the
         # exact cost stays in the run record.
         attributes[SpanAttributes.LLM_COST_TOTAL] = float(step.cost)
-    metadata: dict[str, Any] = {"step": step_number}
+    # What the gateway did for the call: 0 attempts and cached when the cache answered it.
+    metadata: dict[str, Any] = {
+        "step": step_number,
+        "attempts": step.attempts,
+        "rate_limit_wait_seconds": step.rate_limit_wait_seconds,
+        "cached": step.cached,
+    }
     if step.finish_reason is not None:
         metadata["finish_reason"] = step.finish_reason
     attributes[SpanAttributes.METADATA] = to_json(metadata)

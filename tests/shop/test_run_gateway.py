@@ -12,7 +12,7 @@ from test_run_cost import PRICES
 
 from feedgap.gateway.budget import RunBudget
 from feedgap.gateway.context import CallContext
-from feedgap.gateway.gateway import CallResult, ChatCall, Gateway
+from feedgap.gateway.gateway import CallObserver, CallResult, ChatCall, Gateway
 from feedgap.gateway.rate_limit import RateLimiter
 from feedgap.gateway.retry import RetryPolicy
 from feedgap.pricing.prices import ModelPrice
@@ -41,10 +41,11 @@ class RecordingGateway(Gateway):
         messages: Sequence[BaseMessage],
         context: CallContext,
         price: ModelPrice | None,
+        observer: CallObserver | None = None,
     ) -> CallResult:
         self.contexts.append(context)
         self.prices.append(price)
-        return super().call(model, messages, context, price)
+        return super().call(model, messages, context, price, observer)
 
 
 def test_every_model_call_goes_through_the_gateway_with_the_runs_context(view: FeedView) -> None:

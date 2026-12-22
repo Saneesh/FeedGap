@@ -224,12 +224,20 @@ def run_shopper(
                 model_gateway.check_budget(messages, call_context, price)
             except BudgetReached as exc:
                 budget_stop = str(exc)
+                run_telemetry.budget_reached(step_number, exc.spent, exc.cap, exc.most_next_call)
                 break
             with run_telemetry.model_call(step_number, tuple(messages)) as call_telemetry:
                 try:
-                    result = model_gateway.call(bound, messages, call_context, price)
+                    result = model_gateway.call(
+                        bound, messages, call_context, price, observer=call_telemetry
+                    )
+                # Not expected: `check_budget` above already passed this call. Kept so that a
+                # budget stop can never be reported as an error.
                 except BudgetReached as exc:
                     budget_stop = str(exc)
+                    run_telemetry.budget_reached(
+                        step_number, exc.spent, exc.cap, exc.most_next_call
+                    )
                     break
                 # The gateway has already retried what can be retried. Any failure left ends the
                 # run cleanly, keeping its steps, rather than losing them in a crash.

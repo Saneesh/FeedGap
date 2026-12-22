@@ -39,6 +39,21 @@ class ChatCall(Protocol):
     def invoke(self, input: list[BaseMessage]) -> AIMessage: ...  # noqa: A002 - Runnable's name
 
 
+class CallObserver(Protocol):
+    """Told, as they happen, what a call goes through before its reply: for the run's log.
+
+    The model-call telemetry is one, so the events land between the call's start and its reply.
+    """
+
+    def waited(self, wait_seconds: float) -> None:
+        """An attempt waited this long for room in the shared rate limit."""
+        ...
+
+    def retried(self, attempt: int, error: str, wait_seconds: float) -> None:
+        """Attempt `attempt` failed with `error`; the next is sent after `wait_seconds`."""
+        ...
+
+
 @dataclass(frozen=True)
 class TokenCounts:
     """The tokens a reply reports. None when the provider didn't report a count."""
@@ -136,10 +151,12 @@ class Gateway:
         messages: Sequence[BaseMessage],
         context: CallContext,
         price: ModelPrice | None,
+        observer: CallObserver | None = None,
     ) -> CallResult:
         """Send `messages` to `model` and return the reply with its cost and how it was got.
 
-        `price` is the model's price, or None when it is unpriced. An error the call can't get past
+        `price` is the model's price, or None when it is unpriced. `observer`, if given, is told of
+        each rate-limit wait and each retry. An error the call can't get past
         is raised to the caller, which ends the run; so is `BudgetReached`, before any call.
         """
         key = cache_key(messages, context, self._call_settings) if self._cache else None
@@ -160,6 +177,8 @@ class Gateway:
             ticket = self._limiter.acquire(estimate) if self._limiter else None
             if ticket is not None:
                 waits.append(ticket.wait_seconds)
+                if observer and ticket.wait_seconds > 0:
+                    observer.waited(ticket.wait_seconds)
             try:
                 reply = model.invoke(list(messages))
             except Exception:
@@ -172,7 +191,11 @@ class Gateway:
             return reply
 
         reply, attempts = call_with_retries(
-            attempt, self._retry, sleep=self._sleep, random=self._random
+            attempt,
+            self._retry,
+            sleep=self._sleep,
+            random=self._random,
+            on_retry=observer.retried if observer else None,
         )
         if self._cache and key:
             self._cache.put(key, reply)

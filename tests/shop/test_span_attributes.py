@@ -68,7 +68,13 @@ def test_model_call_span_has_tokens_cost_model_and_prompt_version(view: FeedView
     assert attributes["llm.model_name"] == "test-model"
     assert attributes["llm.provider"] == "groq"
     assert attributes["llm.prompt_template.version"] == "shopper/v1"
-    assert json.loads(attributes["metadata"]) == {"step": 1, "finish_reason": "tool_calls"}
+    assert json.loads(attributes["metadata"]) == {
+        "step": 1,
+        "finish_reason": "tool_calls",
+        "attempts": 1,
+        "rate_limit_wait_seconds": 0,
+        "cached": False,
+    }
 
 
 def test_values_not_reported_are_left_out(view: FeedView) -> None:
@@ -79,7 +85,12 @@ def test_values_not_reported_are_left_out(view: FeedView) -> None:
     attributes = _named(spans, "model_call")[0]
     assert "llm.token_count.completion_details.reasoning" not in attributes
     assert "llm.token_count.prompt_details.cache_read" not in attributes
-    assert json.loads(attributes["metadata"]) == {"step": 1}
+    assert json.loads(attributes["metadata"]) == {
+        "step": 1,
+        "attempts": 1,
+        "rate_limit_wait_seconds": 0,
+        "cached": False,
+    }
 
 
 def test_a_reply_without_usage_has_no_tokens_or_cost(view: FeedView) -> None:

@@ -96,7 +96,25 @@ class _ModelCallSpan:
         self._ids = ids
         self._step_number = step_number
 
+    def waited(self, wait_seconds: float) -> None:
+        self._ids.log(
+            logging.INFO, "rate_limit_waited", step=self._step_number, wait_seconds=wait_seconds
+        )
+
+    def retried(self, attempt: int, error: str, wait_seconds: float) -> None:
+        # A warning, not info: a retry worked out this time, but many of them mean trouble.
+        self._ids.log(
+            logging.WARNING,
+            "model_call_retried",
+            step=self._step_number,
+            attempt=attempt,
+            error=error,
+            wait_seconds=wait_seconds,
+        )
+
     def replied(self, reply: AIMessage, step: Step) -> None:
+        if step.cached:
+            self._ids.log(logging.INFO, "cache_hit", step=self._step_number)
         self._span.set_attributes(messages_attributes(SpanAttributes.LLM_OUTPUT_MESSAGES, [reply]))
         self._span.set_attributes(step_attributes(self._step_number, step))
         self._ids.log(
@@ -166,6 +184,18 @@ class _RunSpan:
         self, step_number: int, messages: Sequence[BaseMessage]
     ) -> AbstractContextManager[ModelCallTelemetry]:
         return self._model_call(step_number, messages)
+
+    def budget_reached(
+        self, step_number: int, spent: Decimal, cap: Decimal, most_next_call: Decimal
+    ) -> None:
+        self._ids.log(
+            logging.WARNING,
+            "budget_reached",
+            step=step_number,
+            spent=decimal_text(spent),
+            cap=decimal_text(cap),
+            most_next_call=decimal_text(most_next_call),
+        )
 
     def finished(self, record: RunRecord) -> None:
         metadata = {

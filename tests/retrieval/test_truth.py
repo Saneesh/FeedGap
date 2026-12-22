@@ -102,3 +102,21 @@ def test_hidden_kinds_name_the_problems_on_required_fields() -> None:
 
     assert truth.hidden_kinds("D1", _narrow()) == (ProblemKind.MISSING_IMAGE,)
     assert truth.hidden_kinds("D2", _narrow()) == ()
+
+
+def test_a_conflict_whose_feed_value_is_true_is_not_a_hidden_fact() -> None:
+    # The feed says 44 cm, which is the truth; only the listing text states another width.
+    conflict = _entry("D1", ProblemKind.CONFLICT, "44")
+    truth = Truth.of([_product("D1", width=_cm("44"))], _key(conflict), PACKS)
+
+    assert truth.relevant_ids(_narrow()) == ("D1",)
+    assert truth.hidden_kinds("D1", _narrow()) == ()
+
+
+def test_a_conflict_whose_feed_value_is_wrong_is_a_hidden_fact() -> None:
+    # The feed says 60 cm; the truth, stated in the text, is 44 cm.
+    conflict = _entry("D1", ProblemKind.CONFLICT, "44")
+    truth = Truth.of([_product("D1", width=_cm("60"))], _key(conflict), PACKS)
+
+    assert truth.relevant_ids(_narrow()) == ("D1",)
+    assert truth.hidden_kinds("D1", _narrow()) == (ProblemKind.CONFLICT,)

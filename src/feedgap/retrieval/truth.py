@@ -27,12 +27,12 @@ Cell = tuple[str, str]
 
 @dataclass(frozen=True)
 class Truth:
-    """Every product's true value for each pack field, in the pack's unit, and the planted problem
-    kind of each (product, field) the answer key lists. Build it with `Truth.of`."""
+    """Every product's true value for each pack field, in the pack's unit, and the problem kind of
+    each (product, field) whose feed value hides or garbles the truth. Build it with `Truth.of`."""
 
     categories: Mapping[str, str]
     values: Mapping[Cell, Decimal | None]
-    problems: Mapping[Cell, ProblemKind]
+    hidden: Mapping[Cell, ProblemKind]
     packs: Mapping[str, CategoryPack]
 
     @classmethod
@@ -43,23 +43,23 @@ class Truth:
         entries = {(entry.product_id, entry.field): entry for entry in key.entries}
         categories: dict[str, str] = {}
         values: dict[Cell, Decimal | None] = {}
+        hidden: dict[Cell, ProblemKind] = {}
         for product in products:
             categories[product.product_id] = product.category
             pack = packs.get(product.category)
             for spec in pack.fields if pack is not None else ():
                 cell = (product.product_id, spec.name)
                 entry = entries.get(cell)
-                values[cell] = (
-                    _from_key(entry, spec.unit)
-                    if entry is not None
-                    else _from_feed(product, spec.name, spec.unit)
-                )
-        return cls(
-            categories=categories,
-            values=values,
-            problems={cell: entry.kind for cell, entry in entries.items()},
-            packs=packs,
-        )
+                feed_value = _from_feed(product, spec.name, spec.unit)
+                if entry is None:
+                    values[cell] = feed_value
+                    continue
+                values[cell] = _from_key(entry, spec.unit)
+                # A fact is hidden only when the feed's own value isn't the truth. A conflict whose
+                # feed value is right (only the listing text is wrong) hides nothing from a filter.
+                if feed_value != values[cell]:
+                    hidden[cell] = entry.kind
+        return cls(categories=categories, values=values, hidden=hidden, packs=packs)
 
     def value(self, product_id: str, field: str) -> Decimal | None:
         """A product's true value for `field` in the pack's unit, or None when it has none."""
@@ -87,12 +87,13 @@ class Truth:
         )
 
     def hidden_kinds(self, product_id: str, query: RetrievalQuery) -> tuple[ProblemKind, ...]:
-        """The planted problem kinds on the fields `query` requires: why the feed hides a fact the
-        query needs. Empty when the feed states every required field correctly."""
+        """The problem kinds on the fields `query` requires whose feed value isn't the true value:
+        why the feed hides a fact the query needs. Empty when the feed states every required field
+        correctly."""
         return tuple(
             kind
             for condition in query.requirements
-            if (kind := self.problems.get((product_id, condition.field))) is not None
+            if (kind := self.hidden.get((product_id, condition.field))) is not None
         )
 
 

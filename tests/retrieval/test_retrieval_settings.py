@@ -61,3 +61,40 @@ def test_values_come_from_the_env_file(tmp_path: Path) -> None:
 
     assert settings.embeddings is True
     assert settings.model_cache == Path("cache")
+
+
+def test_defaults_turn_the_reranker_off() -> None:
+    settings = load_retrieval_settings()
+
+    assert settings.reranker is False
+    assert settings.reranker_model == "Xenova/ms-marco-MiniLM-L-6-v2"
+
+
+@pytest.mark.parametrize("embeddings", ["on", "off"])
+def test_the_reranker_turns_on_with_embeddings_on_or_off(
+    monkeypatch: pytest.MonkeyPatch, embeddings: str
+) -> None:
+    monkeypatch.setenv("FEEDGAP_RERANKER", "on")
+    monkeypatch.setenv("FEEDGAP_EMBEDDINGS", embeddings)
+
+    settings = load_retrieval_settings()
+
+    assert settings.reranker is True
+    assert settings.embeddings is (embeddings == "on")
+
+
+def test_an_invalid_reranker_switch_names_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FEEDGAP_RERANKER", "maybe")
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_retrieval_settings()
+
+    (problem,) = excinfo.value.problems
+    assert "FEEDGAP_RERANKER" in problem
+    assert "on, off" in problem
+
+
+def test_the_reranker_model_can_be_replaced(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FEEDGAP_RERANKER_MODEL", "Xenova/ms-marco-MiniLM-L-12-v2")
+
+    assert load_retrieval_settings().reranker_model == "Xenova/ms-marco-MiniLM-L-12-v2"

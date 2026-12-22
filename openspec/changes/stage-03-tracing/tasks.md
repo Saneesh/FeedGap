@@ -46,7 +46,7 @@ connection: tests that need spans collect them in memory.
 
 ## 7. Run report
 
-- [ ] 7.1 First failing tests on the summary function: three runs (two picked, one error) give their counts, mean steps, token and cost sums, the number of runs without cost, and nearest-rank median and 95th-percentile call durations checked by hand; no runs give an empty summary. Implement the summary. Verify: the tests pass.
+- [x] 7.1 First failing tests on the summary function: three runs (two picked, one error) give their counts, mean steps, token and cost sums, the number of runs without cost, and nearest-rank median and 95th-percentile call durations checked by hand; no runs give an empty summary. Implement the summary. Verify: the tests pass.
 - [ ] 7.2 First failing tests over a store with prepared runs: `--by prompt` gives one row per prompt ID; two `--by` fields give two-level rows; `--by day` groups by UTC date; `--outcome error --provider groq --by prompt` and `--since 28d --min-reasoning-tokens 10000 --min-call-seconds 120` count exactly the expected runs; a prompt ID with two fingerprints is warned about. Implement selection and grouping. Verify: the tests pass.
 - [ ] 7.3 First failing tests, with Typer's test runner: `feedgap runs` prints the totals and exits 0, also for an empty store; `feedgap runs show <id>` prints the steps, pick, cost, trace ID, fingerprints, code version and price version; an unknown ID exits non-zero naming it; neither command calls a model. Implement the commands. Verify: the tests pass.
 

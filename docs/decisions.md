@@ -494,3 +494,140 @@ One entry per real decision: what was chosen, what else was considered, and why.
 - **Why:** replies aren't streamed, so only the whole call's duration is known; measuring the first
   token would change the model client and the loop. For a whole-reply call, a slow first token means a
   slow call. Groq doesn't report cache writes.
+
+## Stage 4: Retrieval
+
+### SQLite in memory as the product index (draft)
+
+- **Chosen:** each `FeedView.of(...)` builds an in-memory SQLite database with `products`,
+  `attribute_values` and an FTS5 `listing_text` table. `search_products` becomes one `SELECT` with one
+  `EXISTS` per filter, ordered by product ID.
+- **Considered:** keeping the Python loop with a separate text index; SQLite on disk; DuckDB,
+  Elasticsearch or OpenSearch.
+- **Why:** one engine for filters and text keeps both searches over the same data, so a difference
+  in what they find comes from the method. A file on disk would need rules to keep it in step with
+  the feed, and 60 products rebuild in milliseconds. DuckDB is a new dependency, and the search
+  engines are servers.
+
+### Normalised values, with NULL for rejected ones (draft)
+
+- **Chosen:** each attribute is stored once as a REAL in the pack's unit, or NULL when the gap scan
+  rejects it. An equivalence test over every mission and a grid of filters proves the SQL search
+  equals the stage 2 search.
+- **Considered:** decimals as text compared in Python; scaled integers.
+- **Why:** `NULL <= 45` is never true, so the stage 2 rule (filters see only accepted values) holds
+  by construction. Text loses the point of SQL filters; integers need a scale for every unit, and
+  REAL is enough at this precision, as the equivalence test checks.
+
+### FTS5 with stemming, BM25 and word-only queries (draft)
+
+- **Chosen:** `porter unicode61` tokenizing, `bm25()` ranking, and a query reduced to its words
+  (`\w+`), each quoted and joined with OR.
+- **Considered:** `LIKE '%word%'`; the `rank-bm25` package; joining words with AND.
+- **Why:** FTS5 ships with Python's SQLite. `LIKE` has no ranking or stemming, `rank-bm25` is a
+  dependency for what FTS5 already does, and AND hides a good listing that lacks one word. Quoting
+  each word keeps FTS5's query syntax out of the shopper's text.
+
+### fastembed as an optional local embedder (draft)
+
+- **Chosen:** an `Embedder` protocol with plain-tuple vectors; `FastEmbedder` imports fastembed
+  inside its constructor; `BAAI/bge-small-en-v1.5`, off by default, behind the `embeddings` extra.
+- **Considered:** sentence-transformers; a hosted embedding API; no embeddings.
+- **Why:** fastembed runs ONNX models with no PyTorch, which matters on 8 GB. A hosted API needs a
+  second paid key. Without embeddings, hybrid search has nothing to combine. The protocol keeps numpy
+  out of the rest of FeedGap and lets tests use a fake.
+
+### Reciprocal rank fusion with k = 60 (draft)
+
+- **Chosen:** hybrid ranking scores each product Σ 1 / (60 + rank) over the keyword and embedding
+  rankings, ties by ID.
+- **Considered:** a weighted sum of min-max normalised scores; keyword retrieval reranked by
+  embeddings.
+- **Why:** BM25 and cosine aren't on one scale, and RRF uses only ranks, so it needs no tuning. It's
+  the default hybrid method in Elasticsearch, OpenSearch and Azure AI Search. Reranking keyword
+  results can never surface a product that shares no word with the query.
+
+### Optional cross-encoder reranking of the top 20 (draft)
+
+- **Chosen:** a `Reranker` protocol; `FastReranker` with fastembed's `TextCrossEncoder` and
+  `Xenova/ms-marco-MiniLM-L-6-v2`, off by default; the top 20 of either text ranking are rescored and
+  the rest follow.
+- **Considered:** an LLM as reranker; `BAAI/bge-reranker-base`; `jina-reranker-v2`; reranking the
+  whole category.
+- **Why:** an LLM costs a paid call per search and isn't reproducible; the bge reranker is about 1 GB;
+  jina's licence is non-commercial. 20 is the usual "retrieve many, rerank few" cut. The stage's run
+  showed that with 20 products per category, the reranker sees each whole category anyway, so the
+  first stage stops mattering on this catalog.
+
+### A separate `search_text` tool (draft)
+
+- **Chosen:** a fifth tool, `search_text(query, category?, limit)`, returning the method and the
+  ranked products without scores; `search_products` unchanged.
+- **Considered:** an optional `query` argument on `search_products`; not exposing text search yet.
+- **Why:** a trace then shows which search the shopper chose and when, a stage 5 question. Scores
+  mean nothing to the model and invite false precision.
+
+### `shopper/v2` as the default, with the same tools for every prompt (draft)
+
+- **Chosen:** `shopper/v2` adds `search_text` and one instruction to use it when filters find few
+  products. It is the default; `feedgap shop --prompt` loads any version, and every version gets all
+  five tools.
+- **Considered:** editing v1 in place; giving v1 only four tools.
+- **Why:** a prompt ID must always mean one text. With the same tools, a v1 against v2 comparison
+  changes one thing and shares one tool fingerprint. The eval run is proposed, not yet run.
+
+### Ground truth from true values, and recall on hidden facts (draft)
+
+- **Chosen:** a field's true value is the answer key's where the key lists a problem, the feed's
+  elsewhere. A product is relevant when its true values meet every requirement (binary relevance). A
+  relevant product has a hidden fact when the key lists a problem on a required field and the feed's
+  value isn't the true one. 30 queries, written before any result was seen.
+- **Considered:** relevance from the feed as it is; hand-labelled relevance; graded relevance;
+  counting every conflict as hidden.
+- **Why:** relevance from the feed would call hidden-fact products irrelevant and hide FeedGap's
+  problem. Hand labels are slow and untestable, while the key already holds the truth. Requirements
+  pass or fail, so grades would be invented. A conflict whose feed value is right hides nothing from
+  a filter: counting the 9 such conflicts made `filters` look like it recovered hidden facts, and the
+  user chose to leave them out.
+
+### Production mapping for retrieval (draft)
+
+- **Chosen:** local stand-ins, each named against a production component: SQL filters for
+  Elasticsearch, OpenSearch or Postgres filters; FTS5 for BM25 in a search engine; in-memory vectors
+  for pgvector or Qdrant; RRF in Python for a search engine's hybrid query; the fastembed
+  cross-encoder for a reranking service; `feedgap retrieval` for an offline retrieval eval.
+- **Considered:** running a real search engine or vector database.
+- **Why:** each needs a server or container, which the 8 GB machine can't spare, and 60 products need
+  none. The mapping says what each piece would become.
+
+### Retrieval as agentic RAG, with no chunking or vector database (draft)
+
+- **Chosen:** the standard data and RAG pipeline mapped step by step, with retrieval as tools the
+  shopper calls. Query rewriting and context assembly are done by the agent; one listing is one
+  document; vectors stay in memory.
+- **Considered:** a fixed one-pass pipeline (rewrite, retrieve, rerank, then answer); chunking
+  listings.
+- **Why:** the shopper already turns a request into filters and words, and chooses what to read, so
+  separate rewrite and assembly steps would duplicate its job. A listing is about 100 words, and
+  splitting it would separate a product's facts.
+
+### Richer listing text in the generator (draft)
+
+- **Chosen:** for a value in the bottom or top third of the pack's range, the description gets one
+  descriptive sentence, picked by `crc32` of the product ID and field. No phrase has a digit, and no
+  planted field gets one.
+- **Considered:** keeping the template text and reporting the limit; writing listings with an LLM;
+  phrases with values ("only 42 dB").
+- **Why:** with one template, text search measured the template, not the methods. An LLM needs paid
+  calls and isn't reproducible. Values in phrases would change what the gap scan and the conflict
+  check see, and so the stage 1 answer key; a phrase on a planted field would give a hidden fact away.
+
+### Retrieval code in `src/feedgap/retrieval/` (draft)
+
+- **Chosen:** one small module per idea: `index`, `embeddings`, `local_models`, `fusion`, `rerank`,
+  `text_search`, `settings`, `queries` (with `data/queries.json`), `truth`, `metrics`, `evaluate` and
+  `report`. The index is built from products and packs, and `FeedView` carries it.
+- **Considered:** putting search into `shop/`; building the index from a `FeedView`.
+- **Why:** each piece can be read in one sitting and tested alone. Building from a `FeedView` would
+  make `retrieval` and `shop` import each other. `evaluate.py` was added beside `report.py`, so the
+  report holds only text.

@@ -78,7 +78,7 @@ chat model, or opens a network connection.
   - how to run it, what was left out, and one exercise (for example, change RRF's k and compare).
 
   Verify: the steps that need no chat model run as written.
-- [ ] 9.3 Add draft entries to `docs/decisions.md` for this stage's decisions, each with the alternatives considered:
+- [x] 9.3 Add draft entries to `docs/decisions.md` for this stage's decisions, each with the alternatives considered:
   - SQLite in memory as the index;
   - normalised values with NULL for rejections;
   - FTS5 with stemming, BM25 and word-only queries;

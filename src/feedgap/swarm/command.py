@@ -41,7 +41,14 @@ from feedgap.runs.store import (
     RunStore,
     RunStoreError,
 )
-from feedgap.shop.agent import DEFAULT_MAX_STEPS, SHOPPER_PROMPT_ID, RunRecord, run_shopper, utc_now
+from feedgap.shop.agent import (
+    DEFAULT_MAX_STEPS,
+    SHOPPER_PROMPT_ID,
+    Outcome,
+    RunRecord,
+    run_shopper,
+    utc_now,
+)
 from feedgap.shop.missions import Mission, MissionError, load_missions
 from feedgap.shop.view import FeedView
 from feedgap.swarm.plan import (
@@ -53,7 +60,7 @@ from feedgap.swarm.plan import (
     choose_runners,
     dry_run_estimate,
 )
-from feedgap.swarm.report import dry_run_lines
+from feedgap.swarm.report import batch_summary_lines, dry_run_lines
 from feedgap.swarm.runner import BatchResult, RunCell, run_batch
 from feedgap.synth.write import DEFAULT_OUT
 from feedgap.telemetry.logs import LOG_FILE_NAME, log_to_file
@@ -247,8 +254,18 @@ def _run_and_report(
     typer.echo(f"Batch {batch.batch_id}: {len(cells)} cells on {workers} workers")
     typer.echo(f"Caps:  {_caps_text(batch)}")
     result = _run(setup, batch, cells, store, workers=workers, max_steps=max_steps)
-    typer.echo(f"Batch {batch.batch_id}: {result.status.value}, {len(result.runs)} runs saved")
-    typer.echo("\n".join(_stop_lines(batch.batch_id, result)))
+    # The whole batch, with the runs of any earlier call that this one resumed.
+    runs = store.batch_runs(batch.batch_id)
+    summary = batch_summary_lines(
+        batch.batch_id, result.status, len(setup.plan.cells()), runs, result.cost
+    )
+    typer.echo("\n".join(summary + _stop_lines(batch.batch_id, result)))
+    # A batch stopped at its cap or by a rate limit did what it could; a run that ended `error`
+    # is a failed command. Ctrl-C gives 130, the usual code for an interrupted command.
+    if result.status is BatchStatus.STOPPED:
+        raise typer.Exit(code=130)
+    if any(run.outcome is Outcome.ERROR for run in runs):
+        raise typer.Exit(code=1)
 
 
 def _run(

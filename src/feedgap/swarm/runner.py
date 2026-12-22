@@ -8,6 +8,7 @@ Threads suit this work: a run spends almost all its time waiting for the model's
 network, and Python releases its global lock while a thread waits, so the others go on meanwhile.
 """
 
+import logging
 from collections.abc import Callable, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from feedgap.pricing.cost import decimal_text, total_cost
 from feedgap.runs.store import BatchRecord, BatchStatus, RunStore
 from feedgap.shop.agent import RunRecord
 from feedgap.swarm.plan import Cell
+from feedgap.telemetry.logs import log_event
 
 # Makes one cell's run; called on a worker thread.
 RunCell = Callable[[Cell], RunRecord]
@@ -70,6 +72,13 @@ def run_batch(
     cost = batch.cost
     status = BatchStatus.DONE
     retry_after: float | None = None
+    _log(
+        "batch_started",
+        batch,
+        cells=len(cells),
+        run_cap=_text(run_cap),
+        batch_cap=_text(batch_cap),
+    )
     # `with` waits for every thread to finish before the block ends, whatever happens inside.
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="swarm") as pool:
         while pending or running:
@@ -110,9 +119,28 @@ def run_batch(
                 saved.append(record)
                 cost += _run_cost(record)
                 store.update_batch(batch.batch_id, BatchStatus.RUNNING, cost)
+                run_cost = total_cost(step.cost for step in record.steps)
+                _log(
+                    "cell_finished",
+                    batch,
+                    cell=cell.label(),
+                    run=record.run_id,
+                    outcome=record.outcome.value,
+                    cost=_text(run_cost),
+                )
                 progress(_progress_line(len(saved), len(cells), cell, record))
     store.update_batch(batch.batch_id, status, cost)
+    _log("batch_finished", batch, status=status.value, runs_saved=len(saved), cost=_text(cost))
     return BatchResult(status=status, runs=tuple(saved), cost=cost, retry_after_seconds=retry_after)
+
+
+def _log(event: str, batch: BatchRecord, *, run: str | None = None, **fields: object) -> None:
+    """One batch event in the run log. A `cell_finished` line carries its run's ID."""
+    log_event(logging.INFO, event, run_id=run, trace_id=None, batch_id=batch.batch_id, **fields)
+
+
+def _text(value: Decimal | None) -> str | None:
+    return decimal_text(value) if value is not None else None
 
 
 def _fits(

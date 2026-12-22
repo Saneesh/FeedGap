@@ -1,9 +1,13 @@
-"""What `feedgap swarm` prints: the dry run's plan and estimate."""
+"""What `feedgap swarm` prints: the dry run's plan and estimate, and the batch summary."""
 
-from decimal import Decimal
+from collections import Counter
+from collections.abc import Sequence
+from decimal import ROUND_HALF_UP, Decimal
 
 from feedgap.gateway.settings import GatewaySettings
 from feedgap.pricing.cost import decimal_text
+from feedgap.runs.store import BatchStatus
+from feedgap.shop.agent import Outcome, RunRecord
 from feedgap.swarm.plan import Estimate, Plan
 
 
@@ -47,7 +51,9 @@ def _estimate_text(estimate: Estimate, run_cap: Decimal) -> str:
     if estimate.from_stored_runs == 0:
         return f"at most {_dollars(estimate.total)}: the {_dollars(run_cap)} run cap for each cell"
     runs = _count(estimate.from_stored_runs, "stored run")
-    return f"{_dollars(estimate.total)}: the mean cost of {runs} on this model, per cell"
+    # A mean has as many digits as the division gives; a hundredth of a cent is precise enough.
+    rounded = estimate.total.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    return f"{_dollars(rounded)}: the mean cost of {runs} on this model, per cell"
 
 
 def _dollars(value: Decimal) -> str:
@@ -59,3 +65,26 @@ def _dollars(value: Decimal) -> str:
 
 def _count(number: int, noun: str) -> str:
     return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
+
+
+def batch_summary_lines(
+    batch_id: str, status: BatchStatus, cells: int, runs: Sequence[RunRecord], cost: Decimal
+) -> list[str]:
+    """The batch as it stands: status, cells, every run saved so far, their outcomes and cost."""
+    return [
+        "",
+        f"Batch:    {batch_id}",
+        f"Status:   {status.value}",
+        f"Cells:    {cells}",
+        f"Runs:     {len(runs)} saved",
+        f"Outcomes: {outcomes_text(runs)}",
+        f"Cost:     {_dollars(cost)}",
+    ]
+
+
+def outcomes_text(runs: Sequence[RunRecord]) -> str:
+    """How many runs ended each way, in the order outcomes are listed: `picked 3, no_pick 1`."""
+    # `Counter` counts how often each value occurs.
+    counts = Counter(run.outcome for run in runs)
+    parts = [f"{outcome.value} {counts[outcome]}" for outcome in Outcome if counts[outcome]]
+    return ", ".join(parts) or "none"

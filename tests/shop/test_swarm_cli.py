@@ -1,5 +1,6 @@
 """Tests for `feedgap swarm` running a batch, with a new scripted model for each cell."""
 
+import json
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
@@ -257,3 +258,104 @@ def test_resuming_an_unknown_batch_names_it(monkeypatch: pytest.MonkeyPatch, fee
 
     assert result.exit_code != 0
     assert "no-such-batch" in result.output
+
+
+NO_PICK = ("submit_pick", {"unconfirmed": ["noise"], "reasons": "None lists its noise."})
+
+
+def test_the_summary_shows_status_cells_runs_outcomes_and_cost(
+    monkeypatch: pytest.MonkeyPatch, feed: Path
+) -> None:
+    price_test_model(monkeypatch)
+    calls = iter(range(1, 100))
+
+    def replies() -> list[AIMessage | Exception]:
+        # Three cells pick; the fourth finds nothing it can confirm.
+        call = PICK if next(calls) < 4 else NO_PICK
+        return [tool_reply(call, input_tokens=1000, output_tokens=100)]
+
+    model_per_cell(monkeypatch, replies)
+
+    result = runner.invoke(cli.app, ["swarm", "--feed", str(feed), *FOUR_CELLS, "--workers", "1"])
+
+    assert result.exit_code == 0, result.output
+    out = result.stdout
+    assert "Status:   done" in out
+    assert "Cells:    4" in out
+    assert "Runs:     4 saved" in out
+    assert "Outcomes: picked 3, no_pick 1" in out
+    assert "Cost:     $0.0028" in out
+
+
+@pytest.mark.parametrize(
+    ("script", "code"),
+    [
+        (lambda: [tool_reply(PICK, input_tokens=1000, output_tokens=100)], 0),
+        (lambda: [RuntimeError("the model broke")], 1),
+    ],
+)
+def test_the_exit_code_is_1_only_when_a_run_ended_error(
+    monkeypatch: pytest.MonkeyPatch,
+    feed: Path,
+    script: Callable[[], list[AIMessage | Exception]],
+    code: int,
+) -> None:
+    price_test_model(monkeypatch)
+    model_per_cell(monkeypatch, script)
+
+    result = runner.invoke(cli.app, ["swarm", "--feed", str(feed), *FOUR_CELLS])
+
+    assert result.exit_code == code, result.output
+
+
+def test_a_batch_stopped_at_its_cap_or_a_daily_limit_exits_0(
+    monkeypatch: pytest.MonkeyPatch, feed: Path
+) -> None:
+    price_test_model(monkeypatch)
+    # Each run costs $0.0007 and reserves the $0.02 run cap while it runs. Under a $0.021 cap two
+    # cells run one after the other; the third would need $0.0014 + $0.02 = $0.0214.
+    monkeypatch.setenv("FEEDGAP_BATCH_BUDGET", "0.021")
+    model_per_cell(monkeypatch)
+
+    result = runner.invoke(cli.app, ["swarm", "--feed", str(feed), *FOUR_CELLS, "--workers", "1"])
+
+    assert result.exit_code == 0, result.output
+    assert "Status:   budget" in result.stdout
+    assert "Runs:     2 saved" in result.stdout
+
+
+def test_the_log_has_the_batch_events(monkeypatch: pytest.MonkeyPatch, feed: Path) -> None:
+    price_test_model(monkeypatch)
+    model_per_cell(monkeypatch)
+    two_cells = ["--personas", "careful/v1", "--missions", MISSION, "--repeats", "2"]
+
+    result = runner.invoke(cli.app, ["swarm", "--feed", str(feed), *two_cells])
+
+    assert result.exit_code == 0, result.output
+    log = STORE.parent / "feedgap.log.jsonl"
+    lines = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    batch_lines = [line for line in lines if line["event"].startswith(("batch_", "cell_"))]
+    assert [line["event"] for line in batch_lines] == [
+        "batch_started",
+        "cell_finished",
+        "cell_finished",
+        "batch_finished",
+    ]
+    [batch] = _batches()
+    started, finished = batch_lines[0], batch_lines[-1]
+    assert {line["batch_id"] for line in batch_lines} == {batch.batch_id}
+    assert started["cells"] == 2
+    assert started["run_cap"] == "0.02"
+    assert started["batch_cap"] == "0.5"
+    # The two cells may finish in either order.
+    assert {line["cell"] for line in batch_lines[1:3]} == {
+        f"careful/v1 {MISSION} #1 agent",
+        f"careful/v1 {MISSION} #2 agent",
+    }
+    cell = batch_lines[1]
+    assert cell["outcome"] == "picked"
+    assert cell["cost"] == "0.0007"
+    assert cell["run_id"] in {run.run_id for run in RunStore.open(STORE).batch_runs(batch.batch_id)}
+    assert finished["status"] == "done"
+    assert finished["runs_saved"] == 2
+    assert finished["cost"] == "0.0014"

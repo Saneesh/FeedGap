@@ -134,6 +134,61 @@ with the line `prompt: <name>/v1`. FeedGap finds personas by listing that folder
 the new one straight away. To change a persona, add `v2.md` rather than editing `v1.md`, so a recorded
 persona ID always means the same text.
 
+## Run a swarm
+
+A swarm runs many shoppers as one batch: every persona on every mission, as many times as you ask,
+several at once. One run per mission can't tell a feed's effect from chance or from the shopper's
+style; a batch can. See the plan and what it may cost first. **The dry run calls no model** and
+saves nothing:
+
+```bash
+uv run feedgap swarm --dry-run
+```
+
+By default the plan is 18 cells: the 3 personas × the 6 `core` missions × 1 repeat, on the agent
+runner. Change it with `--personas careful/v1,hurried/v1`, `--missions all` (or a list of mission
+IDs), `--repeats 3` and `--workers` (runs at the same time, default 4). The dry run prints the most
+calls the batch could make and an estimate: the mean cost of the runs already stored for the model,
+or, with none stored, the run cap for each cell as an upper bound.
+
+Then run it. **This calls the persona model once per step of every run**, with your Groq key:
+
+```bash
+uv run feedgap swarm
+```
+
+Each finished run is saved at once and printed as a progress line, and the batch ends with a summary
+of its status, runs, outcomes and cost. Inspect it with `feedgap runs --batch <batch-id>`.
+
+**Two caps keep the cost bounded**, both in US dollars and settable in `.env`:
+
+- `FEEDGAP_RUN_BUDGET` (default 0.02): before each call, a run stops with outcome `budget` if the call
+  could take it past the cap. `feedgap shop` uses it too.
+- `FEEDGAP_BATCH_BUDGET` (default 0.50): a cell starts only while the batch's cost, plus a run cap
+  for each running cell, plus one more, fits. When no cell fits, the batch ends `budget`.
+
+A model with no price in the price file can't be capped, so a batch on one is refused unless you give
+`--allow-unpriced`. Replies are cached in `data/cache/responses.sqlite`, by call and repeat number: the
+same call in the same repeat is answered from the cache at no cost. Set `FEEDGAP_CACHE=off` to call
+the model every time.
+
+**On Groq's free tier**, `openai/gpt-oss-20b` allows about 8,000 tokens a minute and 200,000 a day
+(check [Groq's rate limits](https://console.groq.com/docs/rate-limits) for today's values). A run
+uses about 5,700 tokens, so the default batch takes about a quarter of an hour and half a day's
+tokens. The gateway waits for the per-minute limits by itself (`FEEDGAP_RATE_RPM`, `FEEDGAP_RATE_TPM`)
+and retries rate limits and server errors. When the provider asks for a longer wait, as at the daily
+limit, the batch ends `rate_limited`; Ctrl-C ends it `stopped`. Either way the finished runs are
+saved, and the command prints how to finish the batch later:
+
+```bash
+uv run feedgap swarm resume <batch-id>
+```
+
+Resume runs only the cells that have no saved run, with the batch's own plan, and refuses another
+model or feed. It uses the current caps, so a batch stopped at its cap can be finished by raising
+`FEEDGAP_BATCH_BUDGET`. The command exits 0 for `done`, `budget` and `rate_limited`, 130 for
+`stopped`, and 1 when a run ended `error`.
+
 ## Trace and compare runs
 
 Every `feedgap shop` run is recorded three ways:

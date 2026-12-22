@@ -63,7 +63,7 @@ def test_shop_prints_the_run_and_the_pick(monkeypatch: pytest.MonkeyPatch, feed:
     assert result.exit_code == 0, result.output
     assert roles == [Role.PERSONA]
     out = result.stdout
-    header = [out.index("groq:test-model"), out.index("shopper/v1"), out.index("at most 8")]
+    header = [out.index("groq:test-model"), out.index("shopper/v2"), out.index("at most 8")]
     assert max(header) < out.index("Step 1")
     assert out.index("Step 1") < out.index("search_products") < out.index("Step 2")
     assert out.index("Step 2") < out.index("submit_pick")

@@ -40,7 +40,7 @@ from feedgap.telemetry.fingerprints import prompt_fingerprint, tools_fingerprint
 DEFAULT_MAX_STEPS = 8
 
 # The prompt version the shopper runs with. A new prompt version is a new file and a change here.
-SHOPPER_PROMPT_ID = "shopper/v1"
+SHOPPER_PROMPT_ID = "shopper/v2"
 
 # Sent after a reply with no tool call, so a model that starts chatting gets back to work.
 REMINDER = (

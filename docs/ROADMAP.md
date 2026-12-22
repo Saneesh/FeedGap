@@ -60,7 +60,7 @@ Each stage is one OpenSpec change, one doc in `docs/stages/`, and one git tag.
 | 2 | First agent | Tool calling, structured output, an agent loop with a step limit | 1 |
 | 3 | Tracing | OpenTelemetry, Phoenix, cost per call, prompt versions | 1 |
 | 4 | Retrieval | SQL filters, keyword search (SQLite FTS5), optional embeddings, hybrid ranking, retrieval metrics | 1 |
-| 5 | The swarm | Personas × missions × repeats in parallel, workflow vs agent, a model gateway module (retries, rate limits, caching, cost, telemetry), resume, loss classifier | 2 |
+| 5 | The swarm | Personas × missions × repeats in parallel, workflow vs agent, a model gateway module (retries, rate limits, caching, cost, telemetry, an optional `merchant_id` in each call's context), resume, loss classifier | 2 |
 | 6 | Evals I | Persona evals on a clean feed, baseline, CI gate with recorded responses, cost and steps alert | 2 |
 | 7 | Fixer and Critic | Evidence-based extraction from text, code checks, the Fixer–Critic loop | 2 |
 | 8 | Vision and model per role | Reading spec images and ABO photos, per-role models, capability checks | 2 |
@@ -68,7 +68,7 @@ Each stage is one OpenSpec change, one doc in `docs/stages/`, and one git tag.
 | 10 | Guardrails | Least privilege, input validation, injection detection, PII masking, red-team exercise | 3 |
 | 11 | Human approval | LangGraph pause and resume, API, approval screen, write-back, audit, container packaging | 3 |
 | 12 | Proof | Run B, control group, confidence intervals, final report | 3 |
-| 13 | Ship | README with real numbers, system card, production doc, demo video, blog post | 3 |
+| 13 | Ship | README with real numbers, system card, production doc (including running FeedGap for many merchants), demo video, blog post | 3 |
 
 Optional, only if time is left: an MCP server for FeedGap's tools, NeMo Guardrails as a second guard,
 Playwright end-to-end tests, a cloud deployment.

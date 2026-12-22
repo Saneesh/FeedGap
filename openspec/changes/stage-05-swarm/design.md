@@ -333,7 +333,9 @@ Alternatives considered:
 ### 12. The call context and `merchant_id`
 
 A `CallContext` (run ID, batch ID, persona ID, runner, repeat, merchant ID) is made per run and
-passed with each gateway call. It goes on the run span, on every log line of the run, and into the
+passed with each gateway call. In code it is the run's ID and its `RunContext` (persona, runner,
+batch, repeat, merchant), plus the model and the tools' fingerprint, which the cache key needs
+(decision 4). It goes on the run span, on every log line of the run, and into the
 record. The merchant is the feed's single `merchant_id`; a feed with several is refused, because
 version 1 has one merchant. The field is there so stage 13's production doc can describe attribution
 per merchant without a schema change.

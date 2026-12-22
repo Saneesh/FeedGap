@@ -21,13 +21,13 @@ from types import MappingProxyType
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.messages.tool import ToolCall
 from langchain_core.tools import BaseTool
 
 from feedgap.config.model_ref import ModelRef
-from feedgap.pricing.cost import call_cost
-from feedgap.pricing.prices import ModelPrice, PriceFile
+from feedgap.gateway.gateway import CallContext, CallResult, Gateway
+from feedgap.pricing.prices import PriceFile
 from feedgap.prompts.loader import Prompt
 from feedgap.retrieval.embeddings import Embedder
 from feedgap.retrieval.rerank import Reranker
@@ -163,6 +163,7 @@ def run_shopper(
     embedder: Embedder | None = None,
     reranker: Reranker | None = None,
     persona: Prompt | None = None,
+    gateway: Gateway | None = None,
 ) -> RunRecord:
     """Run one shopper on `mission` and return the record of the run.
 
@@ -173,8 +174,9 @@ def run_shopper(
     is told about each model call and tool call, for traces and logs; by default nothing is.
     `embedder` and `reranker` make the shopper's `search_text` hybrid and reranked; by default it
     is keyword only. `persona`, a shopping style, is added to the system message after the
-    prompt; nothing else about the run changes. (The `*` in the signature makes every parameter
-    after it keyword-only.)
+    prompt; nothing else about the run changes. Every model call goes through `gateway`; by default
+    a plain one that adds nothing. (The `*` in the signature makes every parameter after it
+    keyword-only.)
     """
     # A random UUID: unique without any coordination, so records from many runs never collide.
     run_id = str(uuid.uuid4())
@@ -199,6 +201,13 @@ def run_shopper(
         merchant_id=view.merchant_id,
     )
 
+    call_context = CallContext(
+        run_id=run_id,
+        model=model_ref,
+        tools_fingerprint=tools_fingerprint(tool_list),
+        run=context,
+    )
+    model_gateway = gateway or Gateway()
     reporter = telemetry or NoTelemetry()
     with reporter.run(run_id, mission, prompt, model_ref, context) as run_telemetry:
         for step_number in range(1, max_steps + 1):
@@ -207,14 +216,15 @@ def run_shopper(
             # A tuple is a snapshot: `messages` grows later, but the telemetry sees this call's.
             with run_telemetry.model_call(step_number, tuple(messages)) as call_telemetry:
                 try:
-                    reply = bound.invoke(messages)
-                # The client has already retried (see `models/clients.py`). Any failure left ends
-                # the run cleanly, keeping its steps, rather than losing them in a crash.
+                    result = model_gateway.call(bound, messages, call_context, price)
+                # The gateway has already retried what can be retried. Any failure left ends the
+                # run cleanly, keeping its steps, rather than losing them in a crash.
                 except Exception as exc:
                     error = f"{type(exc).__name__}: {exc}"
                     call_telemetry.failed(error)
                     break
-                step = _step(reply, step_start, timer() - before, price)
+                reply = result.reply
+                step = _step(result, step_start, timer() - before)
                 call_telemetry.replied(reply, step)
             messages.append(reply)
             calls = tuple(_run_tool(tools, call, call_telemetry) for call in reply.tool_calls)
@@ -235,7 +245,7 @@ def run_shopper(
             model=model_ref.model_id,
             prompt_id=prompt.id,
             prompt_fingerprint=prompt_fingerprint(prompt.text),
-            tools_fingerprint=tools_fingerprint(tool_list),
+            tools_fingerprint=call_context.tools_fingerprint,
             code_version=code_version(),
             price_version=prices.version if prices else None,
             started_at=started_at,
@@ -313,17 +323,14 @@ def _accepted_pick(
     return None
 
 
-def _step(
-    reply: AIMessage, started_at: datetime, duration: float, price: ModelPrice | None
-) -> Step:
-    """The step for one reply. Its tool calls are added once they have run."""
-    usage = reply.usage_metadata
-    output_details = usage.get("output_token_details") if usage else None
-    input_details = usage.get("input_token_details") if usage else None
+def _step(result: CallResult, started_at: datetime, duration: float) -> Step:
+    """The step for one gateway call. Its tool calls are added once they have run.
+
+    `duration` is the whole gateway call, including any retries and rate-limit wait; the wait is
+    also recorded on its own.
+    """
+    reply = result.reply
     finish_reason = reply.response_metadata.get("finish_reason")
-    input_tokens = usage["input_tokens"] if usage else None
-    output_tokens = usage["output_tokens"] if usage else None
-    cache_read_tokens = input_details.get("cache_read") if input_details else None
     return Step(
         reply_id=reply.id,
         started_at=started_at,
@@ -331,18 +338,12 @@ def _step(
         finish_reason=str(finish_reason) if finish_reason is not None else None,
         text=reply.text,
         tool_calls=(),
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        reasoning_tokens=output_details.get("reasoning") if output_details else None,
-        cache_read_tokens=cache_read_tokens,
-        cost=call_cost(
-            price,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            cache_read_tokens=cache_read_tokens,
-        ),
-        # One attempt, no wait, not cached, until the gateway (task group 4) reports them.
-        attempts=1,
-        rate_limit_wait_seconds=0.0,
-        cached=False,
+        input_tokens=result.tokens.input,
+        output_tokens=result.tokens.output,
+        reasoning_tokens=result.tokens.reasoning,
+        cache_read_tokens=result.tokens.cache_read,
+        cost=result.cost,
+        attempts=result.attempts,
+        rate_limit_wait_seconds=result.rate_limit_wait_seconds,
+        cached=result.cached,
     )

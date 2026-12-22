@@ -22,9 +22,9 @@ from feedgap.config.settings import Settings
 # How long to wait for one reply, in seconds.
 TIMEOUT_SECONDS = 60.0
 
-# Retries the client makes itself (after a rate limit, say) before an error reaches the agent loop.
-# Rate limiting across many runs is stage 5's job.
-MAX_RETRIES = 2
+# The client makes no retries of its own: the model gateway retries, so every retry is counted on
+# the step and logged (see `gateway/retry.py`).
+MAX_RETRIES = 0
 
 # The longest reply one call may produce, in tokens. This bounds the cost of a call.
 MAX_OUTPUT_TOKENS = 1024

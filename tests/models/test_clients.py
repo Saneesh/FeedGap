@@ -38,7 +38,8 @@ def test_persona_on_groq_uses_its_model_and_fixed_options(monkeypatch: pytest.Mo
     assert client.temperature is not None
     assert client.temperature <= 1e-8
     assert client.request_timeout == TIMEOUT_SECONDS
-    assert client.max_retries == MAX_RETRIES == 2
+    # Only the gateway retries, so every retry is counted and logged.
+    assert client.max_retries == MAX_RETRIES == 0
     assert client.max_tokens == MAX_OUTPUT_TOKENS == 1024
     assert client.groq_api_key is not None
     assert client.groq_api_key.get_secret_value() == GROQ_KEY

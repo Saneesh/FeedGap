@@ -31,11 +31,14 @@ def _json(output: object) -> dict[str, object]:
     return json.loads(output)
 
 
+NAMES = ["list_fields", "search_products", "search_text", "get_product", "submit_pick"]
+
+
 def test_tools_have_the_names_the_prompt_uses(tools: dict[str, BaseTool]) -> None:
-    assert list(tools) == ["list_fields", "search_products", "get_product", "submit_pick"]
+    assert list(tools) == NAMES
 
 
-@pytest.mark.parametrize("name", ["list_fields", "search_products", "get_product", "submit_pick"])
+@pytest.mark.parametrize("name", NAMES)
 def test_each_tool_says_what_it_is_for(tools: dict[str, BaseTool], name: str) -> None:
     assert len(tools[name].description) > 40
 
@@ -45,6 +48,43 @@ def test_search_schema_describes_each_filter_part(tools: dict[str, BaseTool]) ->
 
     assert set(schema["properties"]) == {"category", "filters", "limit"}
     assert "operator" in json.dumps(schema)
+
+
+def test_search_text_schema_has_query_optional_category_and_limit(
+    tools: dict[str, BaseTool],
+) -> None:
+    schema = convert_to_openai_tool(tools["search_text"])["function"]["parameters"]
+
+    assert set(schema["properties"]) == {"query", "category", "limit"}
+    assert schema["required"] == ["query"]
+
+
+def test_search_text_says_it_reads_listing_text_not_attributes(tools: dict[str, BaseTool]) -> None:
+    description = tools["search_text"].description.lower()
+
+    assert "listing text" in description
+    assert "attributes" in description
+
+
+def test_search_text_result_is_json(tools: dict[str, BaseTool]) -> None:
+    result = _json(tools["search_text"].invoke({"query": "compact", "category": "dishwasher"}))
+
+    assert result["method"] == "keyword"
+    assert "DW-004" in [p["product_id"] for p in result["products"]]  # type: ignore[union-attr]
+
+
+def test_search_text_with_a_bad_argument_is_an_error_result(tools: dict[str, BaseTool]) -> None:
+    call = {
+        "name": "search_text",
+        "args": {"query": "quiet", "limit": "many"},
+        "id": "call-1",
+        "type": "tool_call",
+    }
+
+    message = tools["search_text"].invoke(call)
+
+    assert isinstance(message, ToolMessage)
+    assert "error" in _json(message.content)
 
 
 def test_list_fields_result_is_json(tools: dict[str, BaseTool]) -> None:

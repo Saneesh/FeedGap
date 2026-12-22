@@ -14,6 +14,9 @@ import json
 from langchain_core.tools import BaseTool, tool
 from pydantic import ValidationError
 
+from feedgap.retrieval.embeddings import Embedder, EmbeddingIndex
+from feedgap.retrieval.rerank import Reranker
+from feedgap.retrieval.text_search import TextSearch
 from feedgap.shop.filters import Filter
 from feedgap.shop.missions import Mission
 from feedgap.shop.pick import Pick, pick_problem
@@ -23,12 +26,24 @@ from feedgap.shop.tools import (
     get_product,
     list_fields,
     search_products,
+    search_text,
 )
 from feedgap.shop.view import FeedView
 
 
-def shopper_tools(view: FeedView, mission: Mission) -> tuple[BaseTool, ...]:
-    """The four shopper tools, bound to `view` and, for `submit_pick`, to `mission`."""
+def shopper_tools(
+    view: FeedView,
+    mission: Mission,
+    embedder: Embedder | None = None,
+    reranker: Reranker | None = None,
+) -> tuple[BaseTool, ...]:
+    """The five shopper tools, bound to `view` and, for `submit_pick`, to `mission`.
+
+    With an `embedder`, every listing is embedded once here and `search_text` is hybrid; with a
+    `reranker`, its top results are rescored.
+    """
+    embeddings = EmbeddingIndex.build(view.products.values(), embedder) if embedder else None
+    text_search = TextSearch(view.index, embeddings, reranker)
 
     # The functions below are defined inside `shopper_tools`, so each one can use `view` and
     # `mission` (a "closure"). The model only supplies the arguments in the signature.
@@ -58,6 +73,20 @@ def shopper_tools(view: FeedView, mission: Mission) -> tuple[BaseTool, ...]:
             limit: The most products to return, from 1 to 25.
         """
         return _text(search_products(view, category, filters, limit))
+
+    @tool("search_text", parse_docstring=True)
+    def search_text_tool(query: str, category: str | None = None, limit: int = 10) -> str:
+        """Rank products by how well their listing text matches your words, best match first.
+
+        It reads titles, bullet points and descriptions, not structured attributes, so it can find
+        a product whose attributes leave a fact out. Read a listing to confirm each requirement.
+
+        Args:
+            query: Words to look for, such as 'quiet slim dishwasher'.
+            category: The product category, such as 'dishwasher'. Leave it out to search all.
+            limit: The most products to return, from 1 to 25.
+        """
+        return _text(search_text(view, query, category, text_search, limit=limit))
 
     @tool("get_product", parse_docstring=True)
     def get_product_tool(product_id: str) -> str:
@@ -90,7 +119,13 @@ def shopper_tools(view: FeedView, mission: Mission) -> tuple[BaseTool, ...]:
         problem = pick_problem(pick, mission, view.products)
         return _text({"error": problem} if problem else {"accepted": True})
 
-    tools = (list_fields_tool, search_products_tool, get_product_tool, submit_pick_tool)
+    tools = (
+        list_fields_tool,
+        search_products_tool,
+        search_text_tool,
+        get_product_tool,
+        submit_pick_tool,
+    )
     # `model_copy(update=...)` returns a changed copy; the tools are pydantic models.
     return tuple(t.model_copy(update={"handle_validation_error": _invalid}) for t in tools)
 

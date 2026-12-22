@@ -261,7 +261,10 @@ The user chose this.
 - Relevance is binary, so nDCG is the binary form.
 
 The report's **hidden** subset is the relevant products with an answer-key problem on a required
-field, grouped by problem kind. It's the number this stage exists for:
+field whose feed value isn't the true value, grouped by problem kind. A conflict where the feed is
+right and only the listing text is wrong hides nothing from a filter, so it isn't counted: the first
+run counted all 9 such conflicts as `filters` successes, which made structured search look like it
+recovered hidden facts. The user chose to leave them out. It's the number this stage exists for:
 
 - `filters` should score 0 on hidden facts, by FeedGap's own rule;
 - `keyword` can recover `missing_text` but never `missing_image` (until stage 8);

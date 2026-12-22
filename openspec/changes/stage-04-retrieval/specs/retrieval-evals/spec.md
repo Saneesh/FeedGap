@@ -64,13 +64,18 @@ reranker on, also each text method followed by `+rerank`. The report SHALL say w
 
 ### Requirement: Recall on hidden facts
 For each method, FeedGap SHALL report recall@k over the relevant products that have an answer-key
-problem on a field the query requires, overall and for each problem kind, with the number of such
-products.
+problem on a field the query requires and whose feed value for that field is not the true value,
+overall and for each problem kind, with the number of such products. A conflict whose feed value is
+the true value (only the listing text is wrong) is not a hidden fact.
 
 #### Scenario: Structured search misses hidden widths
 - **WHEN** every relevant product of a query has its width hidden in the description
 - **THEN** recall@k on hidden facts is 0 for `filters`, and is counted under problem kind
   `missing_text`
+
+#### Scenario: Conflict with a correct feed value
+- **WHEN** a relevant product has a conflict on a required field, and its feed value is the true value
+- **THEN** it is not counted on hidden facts; with a wrong feed value, it is counted under `conflict`
 
 ### Requirement: Retrieval report command
 `feedgap retrieval [--feed FILE] [--answer-key FILE] [--queries FILE] [--k N]` SHALL print the

@@ -67,7 +67,12 @@ Alternatives considered:
 
 A failure is retried when its HTTP status is 429 or 5xx, or it is a timeout. The status and the
 `retry-after` header are read from the exception's `status_code` and `response` attributes, which
-the Groq SDK's errors carry. The exact names are checked against the installed SDK at the task.
+the Groq SDK's errors carry. Checked against the installed `groq` 1.7.0: `APIStatusError` (with
+`RateLimitError`, `InternalServerError`, `BadRequestError` and the rest under it) sets
+`status_code` and `response`, an `httpx.Response` whose headers hold `retry-after` (and
+`retry-after-ms`, which the SDK prefers when both are there). A timeout is `APITimeoutError`, under
+`APIConnectionError`, with no status. The gateway reads these attributes and the class names,
+without importing `groq`, so another provider's SDK built the same way works unchanged.
 
 - The wait is `max(retry-after, base × 2^attempt)` with a small random jitter, base 1 second, at most 3
   retries (`FEEDGAP_GATEWAY_RETRIES`).

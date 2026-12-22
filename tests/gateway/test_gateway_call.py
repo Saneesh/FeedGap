@@ -4,8 +4,10 @@ from decimal import Decimal
 
 from fake_model import PRICE, FakeModel, context, reply
 from langchain_core.messages import HumanMessage
+from test_retry import rate_limit
 
 from feedgap.gateway.gateway import Gateway
+from feedgap.gateway.retry import RetryPolicy
 from feedgap.pricing.cost import call_cost
 
 
@@ -27,3 +29,17 @@ def test_an_unpriced_call_has_no_cost() -> None:
     result = Gateway().call(FakeModel([reply()]), [HumanMessage("hi")], context(), None)
 
     assert result.cost is None
+
+
+def test_a_retried_call_records_its_attempts() -> None:
+    model = FakeModel([rate_limit(), reply()])
+    sleeps: list[float] = []
+    gateway = Gateway(
+        retry=RetryPolicy(retries=3, max_wait_seconds=60), sleep=sleeps.append, random=lambda: 0
+    )
+
+    result = gateway.call(model, [HumanMessage("hi")], context(), PRICE)
+
+    assert result.attempts == 2
+    assert sleeps == [1.0]
+    assert len(model.received) == 2

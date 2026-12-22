@@ -9,7 +9,9 @@ A `Gateway()` made with no parts just calls the model and prices the reply: what
 gateway did before stage 5, and what most tests use.
 """
 
-from collections.abc import Sequence
+import random as random_module
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Protocol
@@ -17,6 +19,7 @@ from typing import Protocol
 from langchain_core.messages import AIMessage, BaseMessage
 
 from feedgap.config.model_ref import ModelRef
+from feedgap.gateway.retry import RetryPolicy, call_with_retries
 from feedgap.pricing.cost import call_cost
 from feedgap.pricing.prices import ModelPrice
 from feedgap.shop.run_context import RunContext
@@ -90,7 +93,21 @@ def token_counts(reply: AIMessage) -> TokenCounts:
 
 
 class Gateway:
-    """The one point every model call goes through. Shared by every run in the process."""
+    """The one point every model call goes through. Shared by every run in the process.
+
+    `sleep` and `random` are passed in so that tests never wait and their jitter is fixed.
+    """
+
+    def __init__(
+        self,
+        *,
+        retry: RetryPolicy | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+        random: Callable[[], float] = random_module.random,
+    ) -> None:
+        self._retry = retry or RetryPolicy()
+        self._sleep = sleep
+        self._random = random
 
     def call(
         self,
@@ -104,7 +121,13 @@ class Gateway:
         `price` is the model's price, or None when it is unpriced. An error the call can't get past
         is raised to the caller, which ends the run.
         """
-        reply = model.invoke(list(messages))
+        # A lambda wraps the call so the retry loop can make it again with the same messages.
+        reply, attempts = call_with_retries(
+            lambda: model.invoke(list(messages)),
+            self._retry,
+            sleep=self._sleep,
+            random=self._random,
+        )
         tokens = token_counts(reply)
         return CallResult(
             reply=reply,
@@ -115,7 +138,7 @@ class Gateway:
                 output_tokens=tokens.output,
                 cache_read_tokens=tokens.cache_read,
             ),
-            attempts=1,
+            attempts=attempts,
             rate_limit_wait_seconds=0.0,
             cached=False,
         )

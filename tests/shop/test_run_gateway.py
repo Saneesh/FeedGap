@@ -3,15 +3,25 @@
 from collections.abc import Sequence
 from decimal import Decimal
 
-from langchain_core.messages import BaseMessage
+import httpx
+from groq import InternalServerError
+from langchain_core.messages import AIMessage, BaseMessage
 from scripted_model import ScriptedChatModel, tool_reply
 from test_agent_run import MISSION, MODEL, PICK, PROMPT, READ, SEARCH, fake_clock, fake_timer
 from test_run_cost import PRICES
 
 from feedgap.gateway.gateway import CallContext, CallResult, ChatCall, Gateway
+from feedgap.gateway.retry import RetryPolicy
 from feedgap.pricing.prices import ModelPrice
-from feedgap.shop.agent import run_shopper
+from feedgap.shop.agent import Outcome, run_shopper
 from feedgap.shop.view import FeedView
+
+
+def server_error() -> InternalServerError:
+    """A 503 as the Groq SDK raises it."""
+    request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    response = httpx.Response(503, request=request)
+    return InternalServerError("Service unavailable", response=response, body=None)
 
 
 class RecordingGateway(Gateway):
@@ -67,3 +77,29 @@ def test_every_model_call_goes_through_the_gateway_with_the_runs_context(view: F
     # The step's cost is the gateway's.
     assert record.steps[0].cost == Decimal("0.00072")
     assert [step.attempts for step in record.steps] == [1, 1, 1]
+
+
+def test_a_server_error_past_the_retry_limit_ends_the_run_naming_the_attempts(
+    view: FeedView,
+) -> None:
+    errors: list[AIMessage | Exception] = [server_error(), server_error(), server_error()]
+    gateway = Gateway(
+        retry=RetryPolicy(retries=2, max_wait_seconds=60), sleep=lambda _: None, random=lambda: 0
+    )
+
+    record = run_shopper(
+        ScriptedChatModel(replies=[tool_reply(SEARCH), *errors]),
+        MODEL,
+        PROMPT,
+        MISSION,
+        view,
+        clock=fake_clock(),
+        timer=fake_timer(),
+        gateway=gateway,
+    )
+
+    assert record.outcome is Outcome.ERROR
+    assert len(record.steps) == 1
+    assert record.error is not None
+    assert "3 attempts" in record.error
+    assert "InternalServerError" in record.error

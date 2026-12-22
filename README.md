@@ -16,9 +16,10 @@ per stage. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Status
 
-In progress: **stage 2, first agent**. FeedGap generates a synthetic appliance catalog with planted
-feed problems, finds missing, implausible and conflicting values with code alone, and runs one AI
-shopper on a customer's request against the feed.
+In progress: **stage 3, tracing**. FeedGap generates a synthetic appliance catalog with planted feed
+problems, finds missing, implausible and conflicting values with code alone, and runs one AI shopper
+on a customer's request against the feed. Every run is traced, logged, priced and stored, so runs can
+be compared.
 
 ## Setup
 
@@ -102,6 +103,70 @@ enough. The model must support tool use; Groq lists those models on its
 It prints the model, prompt version and step limit first, then each step's tool calls and results,
 and finally the outcome (`picked`, `no_pick`, `step_limit` or `error`) with the pick and its reasons.
 Use `--feed` to run on another feed.
+
+## Trace and compare runs
+
+Every `feedgap shop` run is recorded three ways:
+
+- **Trace:** each model call and tool call, with its messages, tokens and cost, sent to
+  [Phoenix](https://github.com/Arize-ai/phoenix) to view in the browser.
+- **Log:** one JSON line per event in `data/runs/feedgap.log.jsonl`.
+- **Run store:** the whole run record in `data/runs/runs.sqlite`, for `feedgap runs` to count and
+  compare. Both files sit in `data/runs/`, which git ignores.
+
+The shop command also prints the run's cost, from FeedGap's own price file, and its trace ID.
+
+**1. Start Phoenix** in a second terminal. It runs as a separate tool, not one of FeedGap's
+dependencies; the first start downloads it:
+
+```bash
+uvx --from arize-phoenix phoenix serve
+```
+
+Phoenix's UI is then at <http://127.0.0.1:6006>.
+
+**2. Give Phoenix FeedGap's prices**, so it shows the same cost as FeedGap. Print them:
+
+```bash
+uv run feedgap prices
+```
+
+For each model you use, add a custom model in Phoenix under Settings → Models, with the printed
+name pattern (such as `^openai/gpt-oss-20b$`), provider and prices per million tokens.
+
+**3. Run a mission.** It calls the persona model, as described in "Try the shopper":
+
+```bash
+uv run feedgap shop shallow-washer
+```
+
+**4. Open the trace.** In Phoenix, open the `feedgap` project and find the trace whose ID the command
+printed. It shows one `shopper_run` span, a `model_call` span per step, and a span per tool call.
+
+**5. Compare runs.** These read only the run store and call no model:
+
+```bash
+uv run feedgap runs                                   # totals over every stored run
+uv run feedgap runs --by prompt                       # one block per prompt version
+uv run feedgap runs --by prompt --by outcome          # two levels
+uv run feedgap runs --outcome error --provider groq --by prompt
+uv run feedgap runs --since 28d --min-reasoning-tokens 10000 --min-call-seconds 120
+uv run feedgap runs show <run-id>                     # one run again, with its trace ID
+```
+
+Each block shows the number of runs and how they ended, the mean steps, the tokens, the total cost,
+and the median, 95th-percentile and slowest model call. `--by` takes `prompt`, `provider`, `model`,
+`mission`, `outcome` or `day`. `--since` takes a number of days, such as `28d`, or a UTC date. See
+`uv run feedgap runs --help` for every filter.
+
+**Without Phoenix:** if Phoenix isn't running, the run works as usual and prints one warning saying
+how to start it. To skip tracing altogether, set `FEEDGAP_TRACING=off` in `.env` or the environment.
+The run is still logged and stored. `FEEDGAP_TRACES_ENDPOINT` sends traces somewhere else, and
+`FEEDGAP_LOG_LEVEL` (`debug`, `info`, `warning` or `error`) sets which events are logged.
+
+Phoenix is under the [Elastic License 2.0](https://github.com/Arize-ai/phoenix/blob/main/LICENSE),
+which is source-available rather than open source: running it on your own machine is allowed. FeedGap
+sends plain OpenTelemetry (OTLP) traces, so another trace viewer works by changing the endpoint.
 
 ## Development
 

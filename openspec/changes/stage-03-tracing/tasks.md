@@ -53,7 +53,7 @@ connection: tests that need spans collect them in memory.
 ## 8. Shop command
 
 - [x] 8.1 First failing tests, with the scripted model and spans collected in memory: `feedgap shop` saves the run under its ID, prints its cost and trace ID, appends its events to the log file, and the collected spans belong to the printed trace; with an unwritable store the run is printed and the command exits 1 naming the store; with a failing exporter the run is printed and saved, the exit code is unchanged and one warning names the endpoint. Implement the command changes. Verify: the tests pass, and no test opens a network connection.
-- [ ] 8.2 Update `README.md`: a "Trace and compare runs" section that starts Phoenix with `uvx --from arize-phoenix phoenix serve`, enters the prices from `feedgap prices` in Phoenix's model settings, runs a mission, opens the trace in Phoenix, and shows `feedgap runs` with `--by` and filters; how to turn tracing off; Phoenix's licence. Verify: the commands that need no model run as written.
+- [x] 8.2 Update `README.md`: a "Trace and compare runs" section that starts Phoenix with `uvx --from arize-phoenix phoenix serve`, enters the prices from `feedgap prices` in Phoenix's model settings, runs a mission, opens the trace in Phoenix, and shows `feedgap runs` with `--by` and filters; how to turn tracing off; Phoenix's licence. Verify: the commands that need no model run as written.
 
 ## 9. Close the stage
 

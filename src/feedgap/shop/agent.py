@@ -44,6 +44,9 @@ DEFAULT_MAX_STEPS = 8
 # The prompt version the shopper runs with. A new prompt version is a new file and a change here.
 SHOPPER_PROMPT_ID = "shopper/v2"
 
+# The heading a persona's text goes under, after the shopper prompt.
+PERSONA_HEADING = "## Your shopping style"
+
 # Sent after a reply with no tool call, so a model that starts chatting gets back to work.
 REMINDER = (
     "Use the tools to check the catalog, or call submit_pick with your answer. "
@@ -158,6 +161,7 @@ def run_shopper(
     telemetry: Telemetry | None = None,
     embedder: Embedder | None = None,
     reranker: Reranker | None = None,
+    persona: Prompt | None = None,
 ) -> RunRecord:
     """Run one shopper on `mission` and return the record of the run.
 
@@ -167,7 +171,9 @@ def run_shopper(
     `prices`; without prices, or for a model the file doesn't list, costs are empty. `telemetry`
     is told about each model call and tool call, for traces and logs; by default nothing is.
     `embedder` and `reranker` make the shopper's `search_text` hybrid and reranked; by default it
-    is keyword only. (The `*` in the signature makes every parameter after it keyword-only.)
+    is keyword only. `persona`, a shopping style, is added to the system message after the
+    prompt; nothing else about the run changes. (The `*` in the signature makes every parameter
+    after it keyword-only.)
     """
     # A random UUID: unique without any coordination, so records from many runs never collide.
     run_id = str(uuid.uuid4())
@@ -178,7 +184,7 @@ def run_shopper(
     bound = model.bind_tools(tool_list)
     price = prices.price_for(model_ref.provider, model_ref.model_id) if prices else None
     messages: list[BaseMessage] = [
-        SystemMessage(content=prompt.text),
+        SystemMessage(content=system_text(prompt, persona)),
         HumanMessage(content=mission.request),
     ]
     steps: list[Step] = []
@@ -229,8 +235,8 @@ def run_shopper(
             error=error,
             steps=tuple(steps),
             runner="agent",
-            persona_id=None,
-            persona_fingerprint=None,
+            persona_id=persona.id if persona else None,
+            persona_fingerprint=prompt_fingerprint(persona.text) if persona else None,
             batch_id=None,
             repeat=None,
             merchant_id=view.merchant_id,
@@ -238,6 +244,17 @@ def run_shopper(
         )
         run_telemetry.finished(record)
     return record
+
+
+def system_text(prompt: Prompt, persona: Prompt | None) -> str:
+    """The system message: the shopper prompt, then the persona under its heading if there is one.
+
+    The persona is appended, never woven in, so a run with a persona differs from one without only
+    by this ending, and the prompt's own fingerprint still compares runs by prompt.
+    """
+    if persona is None:
+        return prompt.text
+    return f"{prompt.text}\n\n{PERSONA_HEADING}\n\n{persona.text}"
 
 
 def _outcome(pick: Pick | None) -> Outcome:

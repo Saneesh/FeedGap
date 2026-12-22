@@ -22,7 +22,15 @@ from feedgap.shop.pick import Pick
 
 DEFAULT_STORE_PATH = Path("data/runs/runs.sqlite")
 
+# The layout of the tables below. A later FeedGap that changes them writes a higher number, so an
+# older FeedGap refuses that file instead of misreading it.
+FORMAT_VERSION = 1
+
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY,
     trace_id TEXT,
@@ -71,6 +79,17 @@ class RunStoreError(Exception):
     """Raised when the run store can't do what was asked."""
 
 
+class StoreVersionError(RunStoreError):
+    """Raised when the store was written in a format this FeedGap doesn't know."""
+
+    def __init__(self, path: Path, found: str) -> None:
+        super().__init__(
+            f"Run store {path} has format version {found}; this FeedGap reads and writes "
+            f"version {FORMAT_VERSION}. Use a FeedGap that knows version {found}, or another "
+            "store file."
+        )
+
+
 class UnknownRunError(RunStoreError):
     """Raised when no run with the given ID is stored."""
 
@@ -93,11 +112,22 @@ class RunStore:
 
     @classmethod
     def open(cls, path: Path = DEFAULT_STORE_PATH) -> "RunStore":
-        """The store at `path`, creating its folder, file and tables when missing."""
+        """The store at `path`, creating its folder, file and tables when missing.
+
+        Fails without changing the file when it was written in another format version.
+        """
         path.parent.mkdir(parents=True, exist_ok=True)
         store = cls(path)
         with store.connect() as connection:
+            found = _stored_version(connection)
+            if found is not None and found != str(FORMAT_VERSION):
+                raise StoreVersionError(path, found)
             connection.executescript(_SCHEMA)
+            with connection:
+                connection.execute(
+                    "INSERT OR IGNORE INTO meta VALUES ('format_version', ?)",
+                    (str(FORMAT_VERSION),),
+                )
         return store
 
     @contextmanager
@@ -140,6 +170,17 @@ class RunStore:
         with self.connect() as connection:
             rows = connection.execute("SELECT run_id FROM runs ORDER BY started_at, run_id")
             return tuple(row["run_id"] for row in rows)
+
+
+def _stored_version(connection: sqlite3.Connection) -> str | None:
+    """The file's format version, or None for a new file with no `meta` table yet."""
+    has_meta = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'"
+    ).fetchone()
+    if has_meta is None:
+        return None
+    row = connection.execute("SELECT value FROM meta WHERE key = 'format_version'").fetchone()
+    return None if row is None else row["value"]
 
 
 def _insert(connection: sqlite3.Connection, record: RunRecord) -> None:

@@ -25,16 +25,19 @@ def retrieval_report(
             f"{result.method:<{_METHOD_WIDTH}}"
             f"{scores.recall:>10.3f}{scores.ndcg:>10.3f}{scores.reciprocal_rank:>10.3f}"
         )
-    lines += _not_measured(evaluation.not_measured)
+    lines += _not_measured(evaluation.not_measured, embeddings_on=embedding_model is not None)
     lines += _hidden_table(evaluation)
     return lines
 
 
-def _not_measured(methods: tuple[str, ...]) -> list[str]:
+def _not_measured(methods: tuple[str, ...], *, embeddings_on: bool) -> list[str]:
     if not methods:
         return []
-    # A method needs embeddings if its name says so; any other missing one needs the reranker.
-    needs_embeddings = [m for m in methods if m.startswith(("embeddings", "hybrid"))]
+    # A missing method that uses embeddings is blamed on embeddings when they are off; every other
+    # missing method is a `+rerank` one, so the reranker is off.
+    needs_embeddings = (
+        [] if embeddings_on else [m for m in methods if m.startswith(("embeddings", "hybrid"))]
+    )
     needs_reranker = [m for m in methods if m not in needs_embeddings]
     lines = [""]
     if needs_embeddings:

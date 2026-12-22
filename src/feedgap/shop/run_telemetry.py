@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from feedgap.prompts.loader import Prompt
     from feedgap.shop.agent import RunRecord, Step, ToolCallRecord
     from feedgap.shop.missions import Mission
+    from feedgap.shop.run_context import RunContext
 
 
 class ToolCallTelemetry(Protocol):
@@ -82,9 +83,14 @@ class Telemetry(Protocol):
     """Where the loop reports a run."""
 
     def run(
-        self, run_id: str, mission: Mission, prompt: Prompt, model_ref: ModelRef
+        self,
+        run_id: str,
+        mission: Mission,
+        prompt: Prompt,
+        model_ref: ModelRef,
+        context: RunContext,
     ) -> AbstractContextManager[RunTelemetry]:
-        """One run, from its start to its end."""
+        """One run, from its start to its end. `context` goes on every event of the run."""
         ...
 
 
@@ -121,6 +127,11 @@ class NoTelemetry:
     """Reports nothing: a run behaves exactly as it does without telemetry."""
 
     def run(
-        self, run_id: str, mission: Mission, prompt: Prompt, model_ref: ModelRef
+        self,
+        run_id: str,
+        mission: Mission,
+        prompt: Prompt,
+        model_ref: ModelRef,
+        context: RunContext,
     ) -> AbstractContextManager[RunTelemetry]:
         return nullcontext(_NoRun())

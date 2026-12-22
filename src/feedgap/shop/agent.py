@@ -34,6 +34,7 @@ from feedgap.retrieval.rerank import Reranker
 from feedgap.shop.agent_tools import shopper_tools
 from feedgap.shop.missions import Mission
 from feedgap.shop.pick import Pick
+from feedgap.shop.run_context import RunContext
 from feedgap.shop.run_telemetry import ModelCallTelemetry, NoTelemetry, Telemetry
 from feedgap.shop.view import FeedView
 from feedgap.telemetry.code_version import code_version as current_code_version
@@ -190,8 +191,16 @@ def run_shopper(
     steps: list[Step] = []
     pick: Pick | None = None
     error: str | None = None
+    context = RunContext(
+        runner="agent",
+        persona_id=persona.id if persona else None,
+        batch_id=None,
+        repeat=None,
+        merchant_id=view.merchant_id,
+    )
 
-    with (telemetry or NoTelemetry()).run(run_id, mission, prompt, model_ref) as run_telemetry:
+    reporter = telemetry or NoTelemetry()
+    with reporter.run(run_id, mission, prompt, model_ref, context) as run_telemetry:
         for step_number in range(1, max_steps + 1):
             step_start = clock()
             before = timer()
@@ -234,12 +243,12 @@ def run_shopper(
             pick=pick,
             error=error,
             steps=tuple(steps),
-            runner="agent",
-            persona_id=persona.id if persona else None,
+            runner=context.runner,
+            persona_id=context.persona_id,
             persona_fingerprint=prompt_fingerprint(persona.text) if persona else None,
-            batch_id=None,
-            repeat=None,
-            merchant_id=view.merchant_id,
+            batch_id=context.batch_id,
+            repeat=context.repeat,
+            merchant_id=context.merchant_id,
             feed_fingerprint=view.fingerprint,
         )
         run_telemetry.finished(record)

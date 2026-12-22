@@ -12,6 +12,7 @@ from feedgap.config.settings import Settings, load_settings
 from feedgap.feed.jsonl import FeedError, import_feed
 from feedgap.models.clients import chat_model_for
 from feedgap.packs.pack import load_packs
+from feedgap.personas.loader import PersonaError, load_persona
 from feedgap.pricing.prices import load_shipped_prices
 from feedgap.pricing.report import prices_report
 from feedgap.prompts.loader import PromptError, load_prompt
@@ -143,6 +144,10 @@ def shop(
     prompt_id: Annotated[
         str, typer.Option("--prompt", help="The shopper prompt version, such as shopper/v1.")
     ] = SHOPPER_PROMPT_ID,
+    persona_id: Annotated[
+        str | None,
+        typer.Option("--persona", help="A shopping style, such as careful/v1 (default: none)."),
+    ] = None,
 ) -> None:
     """Run one AI shopper on a mission. Calls the configured persona model (one call per step)."""
     # Everything that can be wrong is checked first, so a bad mission, feed or setting never costs
@@ -161,19 +166,21 @@ def shop(
         settings = load_settings()
         telemetry_settings = load_telemetry_settings()
         prompt = load_prompt(prompt_id)
+        persona = load_persona(persona_id) if persona_id is not None else None
         retrieval_settings = load_retrieval_settings()
         # A local model loads (and, the first time, downloads) here, before any chat model call.
         embedder = load_embedder(retrieval_settings)
         reranker = load_reranker(retrieval_settings)
         # Building the client sends no request; it fails here for a provider with no client yet.
         model = chat_model_for(Role.PERSONA, settings)
-    except (FeedError, PromptError) as error:
+    except (FeedError, PromptError, PersonaError) as error:
         _fail(str(error))
     except ConfigError as error:
         _fail("\n".join(["Configuration problems:", *(f"  - {p}" for p in error.problems)]))
     model_ref = settings.models[Role.PERSONA]
     search = search_description(embedder, reranker)
-    typer.echo("\n".join(run_header(mission, model_ref, prompt.id, max_steps, search)))
+    header = run_header(mission, model_ref, prompt.id, max_steps, search, persona_id)
+    typer.echo("\n".join(header))
     tracing = setup_tracing(telemetry_settings)
     try:
         with log_to_file(store.parent / LOG_FILE_NAME, telemetry_settings.log_level):
@@ -188,6 +195,7 @@ def shop(
                 telemetry=tracing.telemetry,
                 embedder=embedder,
                 reranker=reranker,
+                persona=persona,
             )
     finally:
         # Send the spans still queued, waiting at most a few seconds, even if the run raised.

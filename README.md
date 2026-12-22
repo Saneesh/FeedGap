@@ -102,9 +102,37 @@ most 8 calls per run (change with `--max-steps`), each reply capped at 1024 toke
 enough. The model must support tool use; Groq lists those models on its
 [tool use page](https://console.groq.com/docs/tool-use) under "Supported Models".
 
-It prints the model, prompt version, step limit and text search method first, then each step's tool calls and results,
-and finally the outcome (`picked`, `no_pick`, `step_limit` or `error`) with the pick and its reasons.
-Use `--feed` to run on another feed.
+It prints the model, prompt version, persona, step limit and text search method first, then each
+step's tool calls and results, and finally the outcome (`picked`, `no_pick`, `step_limit`, `budget` or
+`error`) with the pick and its reasons. Use `--feed` to run on another feed.
+
+### Personas
+
+A persona is a shopping style: a short text added to the shopper's prompt, under the heading "Your
+shopping style". The tools and the step limit stay the same, so runs with different personas differ
+only in how the shopper behaves. FeedGap ships three:
+
+- `careful/v1` confirms every requirement from a stated value, and picks nothing rather than guess;
+- `hurried/v1` searches once or twice and picks the first product that seems to fit;
+- `text_first/v1` searches in the customer's own words first, then checks with filters.
+
+Read them without calling a model:
+
+```bash
+ls src/feedgap/personas/
+cat src/feedgap/personas/careful/v1.md
+```
+
+Then run a mission with one. **This calls the persona model**, as above:
+
+```bash
+uv run feedgap shop shallow-washer --persona careful/v1
+```
+
+**To add a persona, add a folder and nothing else:** `src/feedgap/personas/<name>/v1.md`, starting
+with the line `prompt: <name>/v1`. FeedGap finds personas by listing that folder, so `--persona` takes
+the new one straight away. To change a persona, add `v2.md` rather than editing `v1.md`, so a recorded
+persona ID always means the same text.
 
 ## Trace and compare runs
 
@@ -153,13 +181,19 @@ uv run feedgap runs --by prompt                       # one block per prompt ver
 uv run feedgap runs --by prompt --by outcome          # two levels
 uv run feedgap runs --outcome error --provider groq --by prompt
 uv run feedgap runs --since 28d --min-reasoning-tokens 10000 --min-call-seconds 120
+uv run feedgap runs --by persona --by outcome         # how each shopping style ended
 uv run feedgap runs show <run-id>                     # one run again, with its trace ID
 ```
 
-Each block shows the number of runs and how they ended, the mean steps, the tokens, the total cost,
-and the median, 95th-percentile and slowest model call. `--by` takes `prompt`, `provider`, `model`,
-`mission`, `outcome` or `day`. `--since` takes a number of days, such as `28d`, or a UTC date. See
-`uv run feedgap runs --help` for every filter.
+Each block shows the number of runs and how they ended, the mean steps, the tokens, the model calls
+answered from the cache, the total cost, and the median, 95th-percentile and slowest model call.
+`--by` takes `prompt`, `provider`, `model`, `mission`, `outcome`, `day`, `persona`, `runner`, `batch`
+or `merchant`; runs with no persona or batch are grouped under `none`. `--persona`, `--runner`,
+`--batch` and `--merchant` filter by the same fields. `--since` takes a number of days, such as `28d`,
+or a UTC date. See `uv run feedgap runs --help` for every filter.
+
+A run store written before stage 5 (format version 1) is upgraded the first time it's opened, after
+a copy is kept as `data/runs/runs.sqlite.v1.bak`. Its runs count as agent runs with no persona.
 
 **Without Phoenix:** if Phoenix isn't running, the run works as usual and prints one warning saying
 how to start it. To skip tracing altogether, set `FEEDGAP_TRACING=off` in `.env` or the environment.

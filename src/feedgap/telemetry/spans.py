@@ -36,6 +36,7 @@ from feedgap.pricing.cost import decimal_text, total_cost
 from feedgap.prompts.loader import Prompt
 from feedgap.shop.agent import RunRecord, Step, ToolCallRecord
 from feedgap.shop.missions import Mission
+from feedgap.shop.run_context import RunContext
 from feedgap.shop.run_telemetry import ModelCallTelemetry, RunTelemetry, ToolCallTelemetry
 from feedgap.telemetry.attributes import (
     Attributes,
@@ -50,13 +51,22 @@ KIND = SpanAttributes.OPENINFERENCE_SPAN_KIND
 
 @dataclass(frozen=True)
 class _RunIds:
-    """What every log line of a run carries."""
+    """What every log line of a run carries: its IDs, and its context (persona, runner, batch,
+    merchant), so log lines can be filtered the way the run report filters runs."""
 
     run_id: str
     trace_id: str
+    context: RunContext
 
     def log(self, level: int, event: str, **fields: object) -> None:
-        log_event(level, event, run_id=self.run_id, trace_id=self.trace_id, **fields)
+        log_event(
+            level,
+            event,
+            run_id=self.run_id,
+            trace_id=self.trace_id,
+            **self.context.fields(),
+            **fields,
+        )
 
 
 class _ToolCallSpan:
@@ -163,6 +173,7 @@ class _RunSpan:
             "mission_id": record.mission_id,
             "prompt_id": record.prompt_id,
             "outcome": record.outcome.value,
+            **self._ids.context.fields(),
         }
         self._span.set_attribute(SpanAttributes.METADATA, to_json(metadata))
         if record.pick is not None:
@@ -190,7 +201,12 @@ class SpanTelemetry:
 
     @contextmanager
     def _run(
-        self, run_id: str, mission: Mission, prompt: Prompt, model_ref: ModelRef
+        self,
+        run_id: str,
+        mission: Mission,
+        prompt: Prompt,
+        model_ref: ModelRef,
+        context: RunContext,
     ) -> Generator[RunTelemetry]:
         attributes = {
             KIND: OpenInferenceSpanKindValues.AGENT.value,
@@ -199,7 +215,7 @@ class SpanTelemetry:
         with self._tracer.start_as_current_span("shopper_run", attributes=attributes) as span:
             # Trace IDs are 128-bit numbers; the usual text form is 32 hex digits, as Phoenix
             # shows them.
-            ids = _RunIds(run_id, format(span.get_span_context().trace_id, "032x"))
+            ids = _RunIds(run_id, format(span.get_span_context().trace_id, "032x"), context)
             ids.log(
                 logging.INFO,
                 "run_started",
@@ -211,9 +227,14 @@ class SpanTelemetry:
             yield _RunSpan(self._tracer, span, ids, prompt, model_ref)
 
     def run(
-        self, run_id: str, mission: Mission, prompt: Prompt, model_ref: ModelRef
+        self,
+        run_id: str,
+        mission: Mission,
+        prompt: Prompt,
+        model_ref: ModelRef,
+        context: RunContext,
     ) -> AbstractContextManager[RunTelemetry]:
-        return self._run(run_id, mission, prompt, model_ref)
+        return self._run(run_id, mission, prompt, model_ref, context)
 
 
 def _cost_text(cost: Decimal | None) -> str | None:

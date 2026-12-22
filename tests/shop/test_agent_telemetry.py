@@ -13,6 +13,7 @@ from feedgap.config.model_ref import ModelRef
 from feedgap.prompts.loader import Prompt
 from feedgap.shop.agent import Outcome, RunRecord, Step, ToolCallRecord, run_shopper
 from feedgap.shop.missions import Mission
+from feedgap.shop.run_context import RunContext
 from feedgap.shop.view import FeedView
 
 Event = tuple[Any, ...]
@@ -66,7 +67,12 @@ class RecordingTelemetry:
 
     @contextmanager
     def run(
-        self, run_id: str, mission: Mission, prompt: Prompt, model_ref: ModelRef
+        self,
+        run_id: str,
+        mission: Mission,
+        prompt: Prompt,
+        model_ref: ModelRef,
+        context: RunContext,
     ) -> Generator[RecordingRun]:
         self.events.append(("run_started", mission.id, prompt.id, model_ref.model_id))
         yield RecordingRun(self.events)

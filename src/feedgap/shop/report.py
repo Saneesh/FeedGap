@@ -25,6 +25,7 @@ def run_header(
     prompt_id: str,
     max_steps: int,
     search: str = "keyword only, no reranker",
+    persona_id: str | None = None,
 ) -> list[str]:
     """What is about to run, printed before the first model call."""
     return [
@@ -32,6 +33,7 @@ def run_header(
         f"Request:  {mission.request}",
         f"Model:    {model.provider}:{model.model_id}",
         f"Prompt:   {prompt_id}",
+        f"Persona:  {persona_id or 'none'}",
         f"Steps:    at most {max_steps}",
         f"Search:   {search}",
         "",

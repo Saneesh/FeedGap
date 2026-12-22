@@ -99,6 +99,8 @@ def test_run_span_has_run_mission_prompt_outcome_request_and_pick(
         "mission_id": "narrow-dishwasher",
         "prompt_id": "shopper/v1",
         "outcome": "picked",
+        "runner": "agent",
+        "merchant_id": "demo",
     }
     assert attributes["input.value"] == MISSION.request
     assert json.loads(str(attributes["output.value"]))["product_id"] == "DW-001"

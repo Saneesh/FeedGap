@@ -20,7 +20,7 @@ connection: tests that need spans collect them in memory.
 
 - [x] 2.1 First failing tests, with price files in a temporary folder: a valid file loads with its version, date, source and models; a file with a negative output price for one model and no input price for another fails naming both; a model written without `<provider>:` fails. Implement the price model and loader with `Decimal` prices. Verify: the tests pass.
 - [x] 2.2 First failing tests: 1,200 input tokens with 1,000 cache reads and 60 output tokens at $0.50 / $0.25 / $2.00 per million cost exactly $0.00047; with no cached price, cache reads cost the input price; an unpriced model or missing token counts give an empty cost. Implement the cost function. Verify: the tests pass.
-- [ ] 2.3 Write `src/feedgap/pricing/data/prices.json` from Groq's pricing page for the Groq models that support tool use, with today's date and the page as source, and confirm in Groq's documentation that output tokens include reasoning tokens (if they don't, stop and update the design). First failing test: the shipped file loads and lists at least one `groq:` model. Verify: the test passes, and the file is inside the built wheel.
+- [ ] 2.3 Write `src/feedgap/pricing/data/prices.json` from Groq's models page for the Groq tool-use models it prices, with today's date and the page as source, and the 50% cached-input discount from Groq's prompt-caching page for the models it names. First failing test: the shipped file loads and lists at least one `groq:` model. Verify: the test passes, and the file is inside the built wheel.
 - [ ] 2.4 First failing test, with Typer's test runner: `feedgap prices` prints the price file's version and date, and one line per model with the pattern `^<model-id>$` (with regex characters such as `.` escaped, so it matches only that ID), the provider and the three prices; it makes no network connection. Implement the command. Verify: the test passes.
 
 ## 3. Fingerprints, code version and cost in the record
@@ -66,6 +66,7 @@ connection: tests that need spans collect them in memory.
 - A live run against Groq with Phoenix happens only when the human asks: state the model and the
   budget (at most 8 model calls of at most 1024 output tokens) first, enter the prices from
   `feedgap prices` in Phoenix, run one mission, open its trace, and check that Phoenix's cost equals
-  `feedgap runs show`'s; note the result, including any difference from cache reads, in the stage doc.
+  `feedgap runs show`'s; check that each step's output tokens are at least its reasoning tokens; note
+  both results, including any difference from cache reads, in the stage doc.
 - The human reviews and pushes at each checkpoint, and checks that CI is green.
 - Archive the change once stage 3 is reviewed, before the `stage-03` tag is created.

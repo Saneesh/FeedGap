@@ -127,13 +127,17 @@ Each signal answers a different debugging question, which is why the problem nee
 
 - Chosen: `src/feedgap/pricing/data/prices.json` with `version`, `checked_on`, `source`, `currency`
   (USD) and, per `<provider>:<model-id>`, prices per million input, cached input and output tokens, as
-  strings parsed into `Decimal`. Prices for Groq's tool-use models are copied from Groq's pricing page
-  when the task is done, with the date.
+  strings parsed into `Decimal`. Prices for Groq's tool-use models are copied from Groq's models page
+  (the pricing page lists none), with the date. Models marked "Contact Sales" are left out, so their
+  cost stays empty. No cached-input price is printed; Groq's prompt-caching page gives a 50% discount
+  on cached input tokens for the gpt-oss models only, so those get half the input price.
 - Cost is computed when the step is recorded, from the price of the run's model, and the run records
   the price file version. Changing prices later doesn't rewrite old costs, the same choice Phoenix
   makes ("pricing at ingest").
-- Output tokens are taken to include reasoning tokens, as in the OpenAI-style usage Groq returns; the
-  task checks this against Groq's documentation.
+- Output tokens are assumed to include reasoning tokens, as in the OpenAI-style usage Groq returns and
+  as LangChain reports them (reasoning is a breakdown of output tokens). Groq's documentation doesn't
+  say either way: its reasoning page says only that reasoning is "part of the token output". The first
+  live run checks that each step's output tokens are at least its reasoning tokens.
 - `Decimal`, not `float`: a cost is a sum of many tiny products, and binary floating point would
   print values like 0.00047000000000000004.
 - Phoenix shows FeedGap's cost, for consistency between the trace and the report. Phoenix's
@@ -231,3 +235,5 @@ and the log file.
 - Whether Phoenix's custom prices include a cached-input price, and whether it uses the `llm.cost.*`
   values FeedGap sends. Neither changes what FeedGap records; the first live run answers both and the
   stage doc reports them.
+- Whether Groq bills reasoning tokens as output tokens, as assumed above. The first live run checks
+  the token counts; the stage doc reports the result.

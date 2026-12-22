@@ -13,7 +13,7 @@ import json
 import time
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -32,6 +32,7 @@ from feedgap.prompts.loader import Prompt
 from feedgap.shop.agent_tools import shopper_tools
 from feedgap.shop.missions import Mission
 from feedgap.shop.pick import Pick
+from feedgap.shop.run_telemetry import ModelCallTelemetry, NoTelemetry, Telemetry
 from feedgap.shop.view import FeedView
 from feedgap.telemetry.code_version import code_version as current_code_version
 from feedgap.telemetry.fingerprints import prompt_fingerprint, tools_fingerprint
@@ -95,10 +96,12 @@ class RunRecord:
 
     The fingerprints and code version tell apart three causes of a change in behaviour: the
     prompt text, the tools' descriptions, and the code. `price_version` names the price file the
-    costs came from; None when the run had no prices.
+    costs came from; None when the run had no prices. `trace_id` links the record to its trace;
+    None when the run had no telemetry.
     """
 
     run_id: str
+    trace_id: str | None
     mission_id: str
     provider: str
     model: str
@@ -131,13 +134,15 @@ def run_shopper(
     clock: Callable[[], datetime] = utc_now,
     timer: Callable[[], float] = time.perf_counter,
     code_version: Callable[[], str] = current_code_version,
+    telemetry: Telemetry | None = None,
 ) -> RunRecord:
     """Run one shopper on `mission` and return the record of the run.
 
     `clock` gives the wall-clock start times; `timer` measures durations. `time.perf_counter` is a
     monotonic timer: it never jumps when the system clock is adjusted. Tests pass fakes for both,
     and for `code_version`, which otherwise asks git. Each step's cost uses the model's price in
-    `prices`; without prices, or for a model the file doesn't list, costs are empty.
+    `prices`; without prices, or for a model the file doesn't list, costs are empty. `telemetry`
+    is told about each model call and tool call, for traces and logs; by default nothing is.
     (The `*` in the signature makes every parameter after it keyword-only.)
     """
     # A random UUID: unique without any coordination, so records from many runs never collide.
@@ -156,45 +161,52 @@ def run_shopper(
     pick: Pick | None = None
     error: str | None = None
 
-    for _ in range(max_steps):
-        step_start = clock()
-        before = timer()
-        try:
-            reply = bound.invoke(messages)
-        # The client has already retried (see `models/clients.py`). Any failure left ends the run
-        # cleanly, keeping its steps, rather than losing them in a crash.
-        except Exception as exc:
-            error = f"{type(exc).__name__}: {exc}"
-            break
-        duration = timer() - before
-        messages.append(reply)
-        calls = tuple(_run_tool(tools, call) for call in reply.tool_calls)
-        messages.extend(message for message, _ in calls)
-        if not calls:
-            messages.append(HumanMessage(content=REMINDER))
-        steps.append(
-            _step(reply, step_start, duration, tuple(record for _, record in calls), price)
-        )
-        pick = _accepted_pick(reply.tool_calls, calls)
-        if pick is not None:
-            break
+    with (telemetry or NoTelemetry()).run(run_id, mission, prompt, model_ref) as run_telemetry:
+        for step_number in range(1, max_steps + 1):
+            step_start = clock()
+            before = timer()
+            # A tuple is a snapshot: `messages` grows later, but the telemetry sees this call's.
+            with run_telemetry.model_call(step_number, tuple(messages)) as call_telemetry:
+                try:
+                    reply = bound.invoke(messages)
+                # The client has already retried (see `models/clients.py`). Any failure left ends
+                # the run cleanly, keeping its steps, rather than losing them in a crash.
+                except Exception as exc:
+                    error = f"{type(exc).__name__}: {exc}"
+                    call_telemetry.failed(error)
+                    break
+                step = _step(reply, step_start, timer() - before, price)
+                call_telemetry.replied(reply, step)
+            messages.append(reply)
+            calls = tuple(_run_tool(tools, call, call_telemetry) for call in reply.tool_calls)
+            messages.extend(message for message, _ in calls)
+            if not calls:
+                messages.append(HumanMessage(content=REMINDER))
+            # `replace` returns a copy of the frozen step with its tool calls filled in.
+            steps.append(replace(step, tool_calls=tuple(record for _, record in calls)))
+            pick = _accepted_pick(reply.tool_calls, calls)
+            if pick is not None:
+                break
 
-    return RunRecord(
-        run_id=run_id,
-        mission_id=mission.id,
-        provider=model_ref.provider,
-        model=model_ref.model_id,
-        prompt_id=prompt.id,
-        prompt_fingerprint=prompt_fingerprint(prompt.text),
-        tools_fingerprint=tools_fingerprint(tool_list),
-        code_version=code_version(),
-        price_version=prices.version if prices else None,
-        started_at=started_at,
-        outcome=Outcome.ERROR if error else _outcome(pick),
-        pick=pick,
-        error=error,
-        steps=tuple(steps),
-    )
+        record = RunRecord(
+            run_id=run_id,
+            trace_id=run_telemetry.trace_id,
+            mission_id=mission.id,
+            provider=model_ref.provider,
+            model=model_ref.model_id,
+            prompt_id=prompt.id,
+            prompt_fingerprint=prompt_fingerprint(prompt.text),
+            tools_fingerprint=tools_fingerprint(tool_list),
+            code_version=code_version(),
+            price_version=prices.version if prices else None,
+            started_at=started_at,
+            outcome=Outcome.ERROR if error else _outcome(pick),
+            pick=pick,
+            error=error,
+            steps=tuple(steps),
+        )
+        run_telemetry.finished(record)
+    return record
 
 
 def _outcome(pick: Pick | None) -> Outcome:
@@ -203,22 +215,35 @@ def _outcome(pick: Pick | None) -> Outcome:
     return Outcome.NO_PICK if pick.product_id is None else Outcome.PICKED
 
 
-def _run_tool(tools: Mapping[str, BaseTool], call: ToolCall) -> tuple[ToolMessage, ToolCallRecord]:
+def _run_tool(
+    tools: Mapping[str, BaseTool], call: ToolCall, call_telemetry: ModelCallTelemetry
+) -> tuple[ToolMessage, ToolCallRecord]:
     """Run one tool call; the ToolMessage goes back to the model, the record into the step."""
     # Invoked with the whole call (not just its arguments), a tool returns a ToolMessage that
     # carries the call's ID, which is how the model matches each result to its request.
-    tool = tools.get(call["name"])
-    if tool is None:
-        known = ", ".join(tools)
-        error = {"error": f"There is no tool {call['name']!r}. Your tools: {known}."}
-        message = ToolMessage(content=json.dumps(error), tool_call_id=call["id"] or "")
-    else:
-        message = tool.invoke(call)
-    content = str(message.content)
-    record = ToolCallRecord(
-        name=call["name"], args=MappingProxyType(dict(call["args"])), result=content
-    )
+    with call_telemetry.tool_call(call) as tool_telemetry:
+        tool = tools.get(call["name"])
+        if tool is None:
+            known = ", ".join(tools)
+            error = {"error": f"There is no tool {call['name']!r}. Your tools: {known}."}
+            message = ToolMessage(content=json.dumps(error), tool_call_id=call["id"] or "")
+        else:
+            message = tool.invoke(call)
+        content = str(message.content)
+        record = ToolCallRecord(
+            name=call["name"], args=MappingProxyType(dict(call["args"])), result=content
+        )
+        tool_telemetry.finished(record, is_error=is_error_result(content))
     return message, record
+
+
+def is_error_result(result: str) -> bool:
+    """Whether a tool result is an error: every tool reports one as `{"error": "..."}`."""
+    try:
+        parsed = json.loads(result)
+    except json.JSONDecodeError:
+        return False
+    return isinstance(parsed, dict) and "error" in parsed
 
 
 def _accepted_pick(
@@ -232,12 +257,9 @@ def _accepted_pick(
 
 
 def _step(
-    reply: AIMessage,
-    started_at: datetime,
-    duration: float,
-    calls: tuple[ToolCallRecord, ...],
-    price: ModelPrice | None,
+    reply: AIMessage, started_at: datetime, duration: float, price: ModelPrice | None
 ) -> Step:
+    """The step for one reply. Its tool calls are added once they have run."""
     usage = reply.usage_metadata
     output_details = usage.get("output_token_details") if usage else None
     input_details = usage.get("input_token_details") if usage else None
@@ -251,7 +273,7 @@ def _step(
         duration_seconds=duration,
         finish_reason=str(finish_reason) if finish_reason is not None else None,
         text=reply.text,
-        tool_calls=calls,
+        tool_calls=(),
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         reasoning_tokens=output_details.get("reasoning") if output_details else None,

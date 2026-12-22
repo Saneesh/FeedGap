@@ -30,6 +30,7 @@ def record(
 ) -> RunRecord:
     return RunRecord(
         run_id="run-1",
+        trace_id=None,
         mission_id="m",
         provider="groq",
         model="test-model",

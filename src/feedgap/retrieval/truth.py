@@ -16,8 +16,8 @@ from decimal import Decimal
 from feedgap.catalog.product import Product
 from feedgap.packs.pack import CategoryPack
 from feedgap.packs.units import UnitError, convert
-from feedgap.retrieval.queries import RetrievalQuery
 from feedgap.shop.filters import meets
+from feedgap.shop.missions import Mission
 from feedgap.synth.answer_key import AnswerKey, KeyEntry
 from feedgap.synth.plant import ProblemKind
 
@@ -65,7 +65,7 @@ class Truth:
         """A product's true value for `field` in the pack's unit, or None when it has none."""
         return self.values.get((product_id, field))
 
-    def is_relevant(self, product_id: str, query: RetrievalQuery) -> bool:
+    def is_relevant(self, product_id: str, query: Mission) -> bool:
         """True when the product is in the query's category and its true values meet every
         requirement."""
         if self.categories.get(product_id) != query.category:
@@ -78,7 +78,7 @@ class Truth:
             for condition in query.requirements
         )
 
-    def relevant_ids(self, query: RetrievalQuery) -> tuple[str, ...]:
+    def relevant_ids(self, query: Mission) -> tuple[str, ...]:
         """The IDs of every product relevant to `query`, sorted by ID."""
         return tuple(
             sorted(
@@ -86,7 +86,7 @@ class Truth:
             )
         )
 
-    def hidden_kinds(self, product_id: str, query: RetrievalQuery) -> tuple[ProblemKind, ...]:
+    def hidden_kinds(self, product_id: str, query: Mission) -> tuple[ProblemKind, ...]:
         """The problem kinds on the fields `query` requires whose feed value isn't the true value:
         why the feed hides a fact the query needs. Empty when the feed states every required field
         correctly."""

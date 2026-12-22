@@ -4,9 +4,9 @@ from decimal import Decimal
 
 from feedgap.catalog.product import Attribute, Product
 from feedgap.packs.pack import load_packs
-from feedgap.retrieval.queries import RetrievalQuery
 from feedgap.retrieval.truth import Truth
 from feedgap.shop.filters import Filter
+from feedgap.shop.missions import Mission
 from feedgap.synth.answer_key import AnswerKey, KeyEntry
 from feedgap.synth.plant import ProblemKind
 
@@ -40,11 +40,11 @@ def _key(*entries: KeyEntry) -> AnswerKey:
     return AnswerKey(format_version=1, seed=7, product_count=3, problems=entries)
 
 
-def _narrow(category: str = "dishwasher") -> RetrievalQuery:
-    return RetrievalQuery(
+def _narrow(category: str = "dishwasher") -> Mission:
+    return Mission(
         id="narrow",
         category=category,
-        text="a narrow dishwasher",
+        request="a narrow dishwasher",
         requirements=(Filter(field="width", operator="max", value=Decimal(45), unit="cm"),),
     )
 

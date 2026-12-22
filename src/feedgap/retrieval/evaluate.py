@@ -24,9 +24,9 @@ from feedgap.retrieval.embeddings import Embedder, EmbeddingIndex
 from feedgap.retrieval.fusion import rrf
 from feedgap.retrieval.index import ProductIndex, QueryError
 from feedgap.retrieval.metrics import Scores, average, score
-from feedgap.retrieval.queries import RetrievalQuery
 from feedgap.retrieval.rerank import Reranker, rerank_top
 from feedgap.retrieval.truth import Truth
+from feedgap.shop.missions import Mission
 from feedgap.synth.plant import ProblemKind
 
 # Every method the report can measure, in the order it prints them.
@@ -42,7 +42,7 @@ ALL_METHODS = (
 # The name of the hidden-fact row that counts every problem kind together.
 ALL_KINDS = "all"
 
-Ranker = Callable[[RetrievalQuery], tuple[str, ...]]
+Ranker = Callable[[Mission], tuple[str, ...]]
 
 
 @dataclass(frozen=True)
@@ -81,7 +81,7 @@ class Evaluation:
 
 
 def evaluate(
-    queries: Iterable[RetrievalQuery],
+    queries: Iterable[Mission],
     products: Iterable[Product],
     truth: Truth,
     packs: Mapping[str, CategoryPack],
@@ -114,9 +114,9 @@ def _rankers(
     """A ranking function for each method the models allow, in report order."""
     index = ProductIndex.build(products, packs)
 
-    def keyword(query: RetrievalQuery) -> tuple[str, ...]:
+    def keyword(query: Mission) -> tuple[str, ...]:
         try:
-            return index.keyword_ids(query.text, query.category)
+            return index.keyword_ids(query.request, query.category)
         except QueryError:  # a query with no words finds nothing
             return ()
 
@@ -127,8 +127,8 @@ def _rankers(
     if embedder is not None:
         vectors = EmbeddingIndex.build(products, embedder)
 
-        def embeddings(query: RetrievalQuery) -> tuple[str, ...]:
-            return vectors.ranked_ids(query.text, query.category)
+        def embeddings(query: Mission) -> tuple[str, ...]:
+            return vectors.ranked_ids(query.request, query.category)
 
         rankers["embeddings"] = embeddings
         rankers["hybrid"] = lambda query: rrf([keyword(query), embeddings(query)])
@@ -142,8 +142,8 @@ def _rankers(
 def _reranked(rank: Ranker, index: ProductIndex, reranker: Reranker) -> Ranker:
     # A function that returns a function: each call makes a new `reranked` that remembers its own
     # `rank`. A lambda written inside the loop above would see only the loop's last `rank`.
-    def reranked(query: RetrievalQuery) -> tuple[str, ...]:
-        return rerank_top(rank(query), query.text, index.listing_text, reranker)
+    def reranked(query: Mission) -> tuple[str, ...]:
+        return rerank_top(rank(query), query.request, index.listing_text, reranker)
 
     return reranked
 
@@ -151,7 +151,7 @@ def _reranked(rank: Ranker, index: ProductIndex, reranker: Reranker) -> Ranker:
 def _measure(
     method: str,
     rank: Ranker,
-    queries: Sequence[RetrievalQuery],
+    queries: Sequence[Mission],
     relevant: Mapping[str, frozenset[str]],
     truth: Truth,
     k: int,

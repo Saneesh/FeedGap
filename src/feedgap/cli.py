@@ -17,7 +17,6 @@ from feedgap.pricing.report import prices_report
 from feedgap.prompts.loader import PromptError, load_prompt
 from feedgap.retrieval.evaluate import evaluate
 from feedgap.retrieval.local_models import load_embedder, load_reranker
-from feedgap.retrieval.queries import QueryFileError, load_queries
 from feedgap.retrieval.report import retrieval_report
 from feedgap.retrieval.settings import load_retrieval_settings
 from feedgap.retrieval.truth import Truth
@@ -35,7 +34,7 @@ from feedgap.shop.agent import (
     run_shopper,
     utc_now,
 )
-from feedgap.shop.missions import load_missions
+from feedgap.shop.missions import MissionError, load_missions
 from feedgap.shop.report import (
     run_cost_lines,
     run_header,
@@ -208,12 +207,13 @@ def retrieval(
     answer_key: Annotated[
         Path, typer.Option(help="Answer key that says which products are relevant.")
     ] = DEFAULT_OUT / "answer_key.json",
-    queries: Annotated[
-        Path | None, typer.Option(help="Query file (default: the one that ships with FeedGap).")
+    missions: Annotated[
+        Path | None,
+        typer.Option(help="Missions file to use as queries (default: the shipped one)."),
     ] = None,
     k: Annotated[int, typer.Option("--k", min=1, help="How many results each metric reads.")] = 10,
 ) -> None:
-    """Measure each search method on the retrieval queries. Calls no chat model.
+    """Measure each search method, with each mission's request as the query. Calls no chat model.
 
     With FEEDGAP_EMBEDDINGS or FEEDGAP_RERANKER on, it runs the local models (downloading them
     the first time) and measures the methods that use them too.
@@ -225,11 +225,11 @@ def retrieval(
     try:
         products = import_feed(feed)
         key = read_answer_key(answer_key)
-        loaded = load_queries(queries, packs)
+        loaded = load_missions(missions, packs)
         retrieval_settings = load_retrieval_settings()
         embedder = load_embedder(retrieval_settings)
         reranker = load_reranker(retrieval_settings)
-    except (FeedError, AnswerKeyError, QueryFileError) as error:
+    except (FeedError, AnswerKeyError, MissionError) as error:
         _fail(str(error))
     except ConfigError as error:
         _fail("\n".join(["Configuration problems:", *(f"  - {p}" for p in error.problems)]))

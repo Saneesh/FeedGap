@@ -8,10 +8,10 @@ from feedgap.catalog.product import Attribute, Product
 from feedgap.packs.pack import load_packs
 from feedgap.retrieval.embeddings import Embedder
 from feedgap.retrieval.evaluate import Evaluation, MethodResult, evaluate
-from feedgap.retrieval.queries import RetrievalQuery
 from feedgap.retrieval.rerank import Reranker
 from feedgap.retrieval.truth import Truth
 from feedgap.shop.filters import Filter
+from feedgap.shop.missions import Mission
 from feedgap.synth.answer_key import AnswerKey, KeyEntry
 from feedgap.synth.plant import ProblemKind
 
@@ -59,10 +59,10 @@ KEY = AnswerKey(
     product_count=4,
     problems=(_entry("D1", ProblemKind.MISSING_TEXT), _entry("D3", ProblemKind.MISSING_IMAGE)),
 )
-QUERY = RetrievalQuery(
+QUERY = Mission(
     id="narrow",
     category="dishwasher",
-    text="slim dishwasher",
+    request="slim dishwasher",
     requirements=(Filter(field="width", operator="max", value=Decimal(45), unit="cm"),),
 )
 

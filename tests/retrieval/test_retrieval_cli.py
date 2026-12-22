@@ -1,5 +1,6 @@
 """Tests for `feedgap retrieval`, on a generated catalog, with Typer's test runner."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,13 @@ from feedgap.config.settings import Settings
 from feedgap.synth.write import DEFAULT_COUNT, DEFAULT_SEED, write_catalog
 
 runner = CliRunner()
+
+ONE_MISSION = {
+    "id": "narrow",
+    "category": "dishwasher",
+    "request": "a narrow dishwasher",
+    "requirements": [{"field": "width", "operator": "max", "value": 45, "unit": "cm"}],
+}
 
 
 # `scope="module"` builds the catalog once for every test in this file, not once per test.
@@ -88,9 +96,37 @@ def test_a_missing_answer_key_fails_naming_the_file_and_the_generate_command(
     assert "feedgap data generate" in result.output
 
 
-def test_an_invalid_query_file_fails_naming_it(catalog: Path, tmp_path: Path) -> None:
-    queries = tmp_path / "my_queries.json"
-    queries.write_text('{"queries": [{"id": "x"}]}', encoding="utf-8")
+def test_default_numbers_are_stage_4s(catalog: Path) -> None:
+    # Stage 5 made the missions the queries. The 30 queries didn't change, so neither may the
+    # numbers: these are the ones in docs/stages/04-retrieval.md.
+    lines = _retrieval(catalog).splitlines()
+
+    def row(method: str, after: str) -> list[str]:
+        start = lines.index(next(line for line in lines if line.startswith(after)))
+        found = next(line for line in lines[start:] if line.startswith(f"{method} "))
+        return found.split()[1:]
+
+    assert row("filters", "Method") == ["0.866", "0.902", "0.967"]
+    assert row("keyword", "Method") == ["0.646", "0.573", "0.702"]
+    assert row("filters", "Recall@10 on hidden facts")[:2] == ["0.00", "(0/19)"]
+    assert row("keyword", "Recall@10 on hidden facts")[:2] == ["0.21", "(4/19)"]
+
+
+def test_missions_option_takes_another_missions_file(catalog: Path, tmp_path: Path) -> None:
+    missions = tmp_path / "my_missions.json"
+    missions.write_text(
+        json.dumps({"missions": [ONE_MISSION]}),
+        encoding="utf-8",
+    )
+
+    output = _retrieval(catalog, "--missions", str(missions))
+
+    assert "1 queries" in output
+
+
+def test_an_invalid_missions_file_fails_naming_it(catalog: Path, tmp_path: Path) -> None:
+    missions = tmp_path / "my_missions.json"
+    missions.write_text('{"missions": [{"id": "x"}]}', encoding="utf-8")
 
     result = runner.invoke(
         cli.app,
@@ -100,10 +136,17 @@ def test_an_invalid_query_file_fails_naming_it(catalog: Path, tmp_path: Path) ->
             str(catalog / "feed.jsonl"),
             "--answer-key",
             str(catalog / "answer_key.json"),
-            "--queries",
-            str(queries),
+            "--missions",
+            str(missions),
         ],
     )
 
     assert result.exit_code != 0
-    assert "my_queries.json" in result.output
+    assert "my_missions.json" in result.output
+
+
+def test_help_offers_missions_and_not_queries() -> None:
+    output = runner.invoke(cli.app, ["retrieval", "--help"]).stdout
+
+    assert "--missions" in output
+    assert "--queries" not in output

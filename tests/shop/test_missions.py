@@ -135,3 +135,50 @@ def test_mission_without_requirements_is_rejected(tmp_path: Path) -> None:
 def test_duplicate_mission_ids_are_rejected(tmp_path: Path) -> None:
     with pytest.raises(MissionError, match="narrow-dishwasher"):
         load_missions(_write(tmp_path, _mission(), _mission()))
+
+
+# Moved from stage 4's query file tests: the missions file is now also the retrieval query file.
+
+
+def test_missions_load_in_file_order(tmp_path: Path) -> None:
+    path = _write(tmp_path, _mission(id="narrow"), _mission(id="quiet", request="a quiet one"))
+
+    assert list(load_missions(path)) == ["narrow", "quiet"]
+
+
+def test_duplicate_id_and_wrong_unit_fail_together_naming_both(tmp_path: Path) -> None:
+    kg_width = [{"field": "width", "operator": "max", "value": 45, "unit": "kg"}]
+    path = _write(
+        tmp_path,
+        _mission(id="narrow"),
+        _mission(id="narrow"),
+        _mission(id="heavy", requirements=kg_width),
+    )
+
+    with pytest.raises(MissionError) as raised:
+        load_missions(path)
+
+    message = str(raised.value)
+    assert "'narrow' appears 2 times" in message
+    assert "'heavy'" in message
+    assert "'kg'" in message
+
+
+def test_unknown_category_names_the_known_ones(tmp_path: Path) -> None:
+    with pytest.raises(MissionError) as raised:
+        load_missions(_write(tmp_path, _mission(category="toaster")))
+
+    assert "dishwasher, refrigerator, washing_machine" in str(raised.value)
+
+
+def test_malformed_json_names_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "missions.json"
+    path.write_text("{", encoding="utf-8")
+
+    with pytest.raises(MissionError, match="missions.json"):
+        load_missions(path)
+
+
+def test_a_missing_file_names_the_file(tmp_path: Path) -> None:
+    with pytest.raises(MissionError, match="nowhere.json"):
+        load_missions(tmp_path / "nowhere.json")

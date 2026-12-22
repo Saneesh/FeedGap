@@ -62,7 +62,8 @@ def load_missions(
     known_packs = packs if packs is not None else load_packs()
     try:
         raw = _MissionsFile.model_validate(json.loads(source.read_bytes())).missions
-    except (ValueError, ValidationError) as error:  # ValueError covers malformed JSON
+    # OSError: the file is missing or unreadable. ValueError: the JSON is malformed.
+    except (OSError, ValueError, ValidationError) as error:
         raise MissionError(source, (str(error),)) from None
     checked = tuple(_check(index, item, known_packs) for index, item in enumerate(raw, start=1))
     problems = tuple(problem for _, found in checked for problem in found)

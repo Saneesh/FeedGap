@@ -82,9 +82,10 @@ structured attributes and text, the way an AI shopping assistant would, so a fac
 the attributes can cost a product the sale.
 
 Each mission is a customer's request with its requirements, in
-[`src/feedgap/shop/data/missions.json`](src/feedgap/shop/data/missions.json):
-`slim-quiet-dishwasher`, `family-dishwasher`, `narrow-fridge-freezer`, `compact-quiet-fridge`,
-`big-drum-washer` and `shallow-washer`. See the options without calling a model:
+[`src/feedgap/shop/data/missions.json`](src/feedgap/shop/data/missions.json): 30 missions, 10 per
+category. Six are marked `core`, the default set for a swarm: `slim-quiet-dishwasher`,
+`family-dishwasher`, `narrow-fridge-freezer`, `compact-quiet-fridge`, `big-drum-washer` and
+`shallow-washer`. See the options without calling a model:
 
 ```bash
 uv run feedgap shop --help
@@ -210,9 +211,9 @@ uv run feedgap shop shallow-washer --prompt shopper/v1
 
 ## Measure retrieval
 
-`feedgap retrieval` scores each search method on 30 queries whose right answers come from the
-answer key, so a product whose feed hides its width still counts as relevant if it truly fits. It
-calls no chat model:
+`feedgap retrieval` scores each search method on the 30 missions, with each request as the query.
+The right answers come from the answer key, so a product whose feed hides its width still counts as
+relevant if it truly fits. It calls no chat model:
 
 ```bash
 uv run feedgap data generate
@@ -223,7 +224,7 @@ uv run feedgap retrieval --k 5
 It prints recall@k, nDCG@k and MRR for `filters` and `keyword`, and the share of hidden facts each
 method still finds, by planted problem kind. With `FEEDGAP_EMBEDDINGS=on` it adds `embeddings` and
 `hybrid` rows, and with `FEEDGAP_RERANKER=on` a `+rerank` row for each text method. `--feed`,
-`--answer-key` and `--queries` take other files. The results, and what they say, are in
+`--answer-key` and `--missions` take other files. The results, and what they say, are in
 [docs/stages/04-retrieval.md](docs/stages/04-retrieval.md).
 
 ## Development

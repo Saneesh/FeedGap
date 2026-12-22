@@ -47,6 +47,7 @@ from feedgap.shop.report import (
     search_description,
 )
 from feedgap.shop.view import FeedView
+from feedgap.swarm.command import swarm_app
 from feedgap.synth.answer_key import AnswerKeyError, read_answer_key
 from feedgap.synth.write import DEFAULT_COUNT, DEFAULT_OUT, DEFAULT_SEED, write_catalog
 from feedgap.telemetry.logs import log_to_file
@@ -63,6 +64,7 @@ data_app = typer.Typer(no_args_is_help=True, help="Generate FeedGap's synthetic 
 app.add_typer(data_app, name="data")
 runs_app = typer.Typer(help="Compare stored shopper runs, or show one. Calls no model.")
 app.add_typer(runs_app, name="runs")
+app.add_typer(swarm_app, name="swarm")
 
 StoreOption = Annotated[Path, typer.Option("--store", help="The run store file.")]
 

@@ -18,6 +18,7 @@ from feedgap.config.roles import Role
 from feedgap.config.settings import Settings
 from feedgap.feed.jsonl import export_feed
 from feedgap.pricing.prices import ModelPrice, load_shipped_prices
+from feedgap.swarm import command as swarm_command
 
 runner = CliRunner()
 
@@ -197,11 +198,12 @@ def test_a_feed_with_two_merchants_fails_before_any_model_is_built(
 
 
 def price_test_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give `groq:test-model` a price, so the run budget applies to it."""
+    """Give `groq:test-model` a price, so the run budget applies to it, in `shop` and `swarm`."""
     shipped = load_shipped_prices()
     price = ModelPrice(input=Decimal("0.50"), output=Decimal("2.00"))
     priced = shipped.model_copy(update={"models": {**shipped.models, "groq:test-model": price}})
     monkeypatch.setattr(cli, "load_shipped_prices", lambda: priced)
+    monkeypatch.setattr(swarm_command, "load_shipped_prices", lambda: priced)
 
 
 @pytest.mark.usefixtures("configured")

@@ -1,0 +1,133 @@
+"""Tests for the batch plan: one cell per persona, mission, repeat and runner."""
+
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from feedgap.packs.pack import load_packs
+from feedgap.personas import loader
+from feedgap.shop.missions import load_missions
+from feedgap.swarm.plan import (
+    Cell,
+    Plan,
+    PlanError,
+    choose_missions,
+    choose_personas,
+    choose_runners,
+    dry_run_estimate,
+)
+
+MISSIONS = load_missions(packs=load_packs())
+PERSONAS = ("careful/v1", "hurried/v1", "text_first/v1")
+
+
+def plan(**changes: object) -> Plan:
+    values: dict[str, object] = {
+        "personas": PERSONAS,
+        "missions": choose_missions("core", MISSIONS),
+        "repeats": 1,
+        "runners": ("agent",),
+        "prompt_id": "shopper/v2",
+        "model": "groq:openai/gpt-oss-20b",
+        "feed_fingerprint": "abc123",
+    }
+    values.update(changes)
+    return Plan(**values)  # pyright: ignore[reportArgumentType]
+
+
+def test_the_default_plan_is_18_cells() -> None:
+    assert len(plan().cells()) == 3 * 6 * 1 * 1
+
+
+def test_one_mission_two_repeats_both_runners_is_12_cells() -> None:
+    cells = plan(
+        missions=choose_missions("slim-quiet-dishwasher", MISSIONS),
+        repeats=2,
+        runners=choose_runners("both"),
+    ).cells()
+
+    assert len(cells) == 12
+    assert Cell("careful/v1", "slim-quiet-dishwasher", 2, "workflow") in cells
+    assert {cell.repeat for cell in cells} == {1, 2}
+
+
+def test_all_missions_is_90_cells() -> None:
+    assert len(plan(missions=choose_missions("all", MISSIONS)).cells()) == 90
+
+
+def test_core_is_the_six_core_missions_in_file_order() -> None:
+    core = choose_missions("core", MISSIONS)
+
+    assert core == tuple(mission.id for mission in MISSIONS.values() if mission.core)
+    assert len(core) == 6
+
+
+def test_a_list_of_missions_keeps_its_order() -> None:
+    chosen = choose_missions("slim-quiet-dishwasher, family-dishwasher", MISSIONS)
+
+    assert chosen == ("slim-quiet-dishwasher", "family-dishwasher")
+
+
+def test_an_unknown_mission_is_named() -> None:
+    with pytest.raises(PlanError, match="no-such-mission"):
+        choose_missions("slim-quiet-dishwasher,no-such-mission", MISSIONS)
+
+
+def test_an_unknown_persona_is_named_with_the_known_ones() -> None:
+    with pytest.raises(PlanError, match=r"grumpy/v1.*careful/v1"):
+        choose_personas("careful/v1,grumpy/v1", PERSONAS)
+
+
+def test_no_persona_option_means_every_persona() -> None:
+    assert choose_personas(None, PERSONAS) == PERSONAS
+
+
+def test_without_personas_the_cells_have_none() -> None:
+    assert choose_personas(None, ()) == (None,)
+
+
+def test_an_unknown_runner_is_named() -> None:
+    with pytest.raises(PlanError, match="robot"):
+        choose_runners("robot")
+
+
+def test_a_fourth_persona_folder_makes_24_cells_with_no_code_change(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for name in ("careful", "hurried", "text_first", "bargain_hunter"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "v1.md").write_text(f"prompt: {name}/v1\n\nShop {name}.\n")
+    monkeypatch.setattr(loader, "shipped_personas_folder", lambda: tmp_path)
+
+    personas = choose_personas(None, loader.persona_ids())
+
+    assert len(plan(personas=personas).cells()) == 24
+
+
+def test_a_plan_survives_the_store_as_json() -> None:
+    original = plan(personas=(None, "careful/v1"), repeats=3, runners=("agent", "workflow"))
+
+    assert Plan.from_mapping(original.to_mapping()) == original
+
+
+def test_the_estimate_uses_the_mean_of_stored_runs() -> None:
+    estimate = dry_run_estimate(
+        18, stored_costs=[Decimal("0.0010"), Decimal("0.0014")], run_cap=Decimal("0.02")
+    )
+
+    assert estimate.total == Decimal("0.0216")
+    assert estimate.from_stored_runs == 2
+
+
+def test_without_stored_runs_the_estimate_is_the_run_cap_per_cell() -> None:
+    estimate = dry_run_estimate(18, stored_costs=[], run_cap=Decimal("0.02"))
+
+    assert estimate.total == Decimal("0.36")
+    assert estimate.from_stored_runs == 0
+
+
+def test_an_unpriced_model_has_no_estimate() -> None:
+    estimate = dry_run_estimate(18, stored_costs=[], run_cap=None)
+
+    assert estimate.total is None

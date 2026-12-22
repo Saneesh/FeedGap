@@ -12,8 +12,7 @@ from pydantic import ValidationError
 
 from feedgap.catalog.product import Attribute, Product
 from feedgap.packs.pack import CategoryPack
-from feedgap.packs.units import convert, plain
-from feedgap.scan.gaps import scan_gaps
+from feedgap.packs.units import plain
 from feedgap.shop.filters import Filter, filter_problem
 from feedgap.shop.view import FeedView
 
@@ -54,8 +53,8 @@ def search_products(
 
     Only structured attributes are searched, and only values the gap scan would accept: a product
     whose filtered attribute is empty, has an unusable unit or is implausible never matches, even
-    when its description states a matching value. The result doesn't say such products exist,
-    just as a real merchant's search wouldn't.
+    when its description states a matching value. The index enforces this by storing such values
+    as NULL. The result doesn't say such products exist, just as a real merchant's search wouldn't.
     """
     pack = view.packs.get(category)
     if pack is None:
@@ -66,7 +65,7 @@ def search_products(
     if isinstance(checked, str):
         return {"error": checked}
     matches = tuple(
-        product for product in view.in_category(category) if _meets_all(product, checked, pack)
+        view.products[product_id] for product_id in view.index.filter_ids(category, checked)
     )
     return {
         "category": category,
@@ -116,26 +115,6 @@ def _checked_filters(
             return f"Filter {index}: {problem}"
         checked.append(condition)
     return tuple(checked)
-
-
-def _meets_all(product: Product, filters: tuple[Filter, ...], pack: CategoryPack) -> bool:
-    flagged = {gap.field for gap in scan_gaps(product, pack)}
-    return all(_meets(product, condition, pack, flagged) for condition in filters)
-
-
-def _meets(product: Product, condition: Filter, pack: CategoryPack, flagged: set[str]) -> bool:
-    """Compare in the pack's unit. A field the gap scan flagged never matches."""
-    attribute = product.attribute(condition.field)
-    if condition.field in flagged or attribute.value is None or attribute.unit is None:
-        return False
-    unit = pack.field(condition.field).unit
-    value = convert(attribute.value, attribute.unit, unit)
-    target = convert(condition.value, condition.unit, unit)
-    if condition.operator == "max":
-        return value <= target
-    if condition.operator == "min":
-        return value >= target
-    return value == target
 
 
 def _summary(product: Product, filters: tuple[Filter, ...]) -> ToolResult:

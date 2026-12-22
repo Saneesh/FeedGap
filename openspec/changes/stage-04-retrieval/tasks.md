@@ -15,7 +15,7 @@ chat model, or opens a network connection.
 
 - [x] 1.1 First failing test, before any change to the search: an equivalence test that applies every mission's requirements, and a grid of single filters (each pack field, each operator, at the pack's min, middle and max), to the catalog generated with the default seed. It compares `search_products` with the stage 2 search, copied into the test helpers as `reference_search`. Verify: the test passes against today's code, so it is a valid baseline.
 - [x] 1.2 First failing tests on a new index module: building from a `FeedView` stores a `450 mm` width as 45 cm, an implausible `4.5 cm` width, an empty value and an unusable unit as NULL, and each product's ID, category and title. Filtering width at most 45 cm returns the matching IDs sorted by ID. Implement `src/feedgap/retrieval/index.py` with an in-memory `sqlite3` database and `?` placeholders. Verify: the tests pass.
-- [ ] 1.3 Build the index in `FeedView.of`, and make `search_products` use the index's filter query, keeping its result shape, limit and `matched` count. Verify: the equivalence test from 1.1 and every existing `shopper-tools` test pass unchanged.
+- [x] 1.3 Build the index in `FeedView.of`, and make `search_products` use the index's filter query, keeping its result shape, limit and `matched` count. Verify: the equivalence test from 1.1 and every existing `shopper-tools` test pass unchanged.
 
 ## 2. Keyword search
 

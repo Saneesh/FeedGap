@@ -57,6 +57,7 @@ class Outcome(StrEnum):
     PICKED = "picked"  # a valid pick naming a product
     NO_PICK = "no_pick"  # a valid pick saying no product meets the request
     STEP_LIMIT = "step_limit"  # the model never submitted a valid pick
+    BUDGET = "budget"  # the run's budget cap stopped it before the next model call
     ERROR = "error"  # a model call failed
 
 

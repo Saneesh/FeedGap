@@ -279,6 +279,12 @@ def runs(
     model: Annotated[str | None, typer.Option(help="Only runs with this model ID.")] = None,
     prompt: Annotated[str | None, typer.Option(help="Only runs with this prompt ID.")] = None,
     mission: Annotated[str | None, typer.Option(help="Only runs of this mission.")] = None,
+    persona: Annotated[str | None, typer.Option(help="Only runs with this persona ID.")] = None,
+    runner: Annotated[
+        str | None, typer.Option(help="Only runs of this runner: agent or workflow.")
+    ] = None,
+    batch: Annotated[str | None, typer.Option(help="Only runs of this swarm batch.")] = None,
+    merchant: Annotated[str | None, typer.Option(help="Only runs on this merchant's feed.")] = None,
     min_reasoning_tokens: Annotated[
         int | None, typer.Option(min=0, help="Only runs with at least this many reasoning tokens.")
     ] = None,
@@ -303,6 +309,10 @@ def runs(
         model=model,
         prompt=prompt,
         mission=mission,
+        persona=persona,
+        runner=runner,
+        batch=batch,
+        merchant=merchant,
         min_reasoning_tokens=min_reasoning_tokens,
         min_call_seconds=min_call_seconds,
     )

@@ -24,6 +24,14 @@ class GroupField(StrEnum):
     MISSION = "mission"
     OUTCOME = "outcome"
     DAY = "day"  # the UTC date the run started
+    PERSONA = "persona"
+    RUNNER = "runner"
+    BATCH = "batch"
+    MERCHANT = "merchant"
+
+
+# The group name for runs without a persona or a batch.
+NONE = "none"
 
 
 _GROUP_KEYS: dict[GroupField, Callable[[RunRecord], str]] = {
@@ -33,6 +41,10 @@ _GROUP_KEYS: dict[GroupField, Callable[[RunRecord], str]] = {
     GroupField.MISSION: lambda record: record.mission_id,
     GroupField.OUTCOME: lambda record: record.outcome.value,
     GroupField.DAY: lambda record: record.started_at.astimezone(UTC).date().isoformat(),
+    GroupField.PERSONA: lambda record: record.persona_id or NONE,
+    GroupField.RUNNER: lambda record: record.runner,
+    GroupField.BATCH: lambda record: record.batch_id or NONE,
+    GroupField.MERCHANT: lambda record: record.merchant_id,
 }
 
 
@@ -86,6 +98,7 @@ def summary_lines(label: str, summary: Summary) -> list[str]:
         f"  steps:    {summary.mean_steps:.1f} per run",
         f"  tokens:   {summary.input_tokens} in, {summary.output_tokens} out, "
         f"{summary.reasoning_tokens} reasoning, {summary.cache_read_tokens} cache read",
+        f"  cached:   {_count(summary.cached_calls, 'call')}",
         f"  cost:     {cost}",
     ]
     if summary.median_call_seconds is not None:

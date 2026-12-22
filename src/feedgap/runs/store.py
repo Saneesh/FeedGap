@@ -203,6 +203,10 @@ class RunFilter:
     model: str | None = None
     prompt: str | None = None
     mission: str | None = None
+    persona: str | None = None
+    runner: str | None = None
+    batch: str | None = None
+    merchant: str | None = None
     min_reasoning_tokens: int | None = None
     min_call_seconds: float | None = None
 
@@ -350,6 +354,10 @@ def _where(run_filter: RunFilter) -> tuple[str, tuple[object, ...]]:
         "model": run_filter.model,
         "prompt_id": run_filter.prompt,
         "mission_id": run_filter.mission,
+        "persona_id": run_filter.persona,
+        "runner": run_filter.runner,
+        "batch_id": run_filter.batch,
+        "merchant_id": run_filter.merchant,
     }
     for column, value in columns.items():
         if value is not None:

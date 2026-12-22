@@ -41,7 +41,7 @@ def test_runs_prints_the_totals(store_path: Path) -> None:
 
     assert result.exit_code == 0, result.output
     assert "All runs: 3 runs" in result.output
-    assert "2 picked, 0 no_pick, 0 step_limit, 1 error" in result.output
+    assert "2 picked, 0 no_pick, 0 step_limit, 0 budget, 1 error" in result.output
     # Two picked runs at 0.00119 each; the error run has no cost.
     assert "$0.00238 (1 run without cost)" in result.output
 
@@ -118,3 +118,74 @@ def test_show_an_unknown_id_exits_naming_it(store_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "run-404" in result.output
+
+
+@pytest.fixture
+def swarm_store(tmp_path: Path) -> Path:
+    """Runs of two personas on both runners in batch B1, one run outside any batch, and one
+    budget run with two cached calls."""
+    path = tmp_path / "runs.sqlite"
+    store = RunStore.open(path)
+    for persona in ("careful/v1", "hurried/v1"):
+        for runner_name in ("agent", "workflow"):
+            store.save(
+                picked_run(
+                    f"{persona}-{runner_name}",
+                    persona_id=persona,
+                    runner=runner_name,
+                    batch_id="B1",
+                    repeat=1,
+                )
+            )
+    store.save(picked_run("solo", merchant_id="acme"))
+    cached = (a_step(attempts=0, cached=True), a_step(attempts=0, cached=True), a_step())
+    store.save(a_run(*cached, run_id="capped", outcome=Outcome.BUDGET, batch_id="B2", repeat=1))
+    return path
+
+
+def _runs(path: Path, *args: str) -> str:
+    result = runner.invoke(cli.app, ["runs", "--store", str(path), *args])
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def test_a_budget_run_and_cached_calls_are_counted(swarm_store: Path) -> None:
+    output = _runs(swarm_store, "--outcome", "budget")
+
+    assert "All runs: 1 run" in output
+    assert "0 picked, 0 no_pick, 0 step_limit, 1 budget, 0 error" in output
+    assert "cached:   2 calls" in output
+
+
+def test_by_persona_and_runner_gives_one_block_per_pair_with_none_for_no_persona(
+    swarm_store: Path,
+) -> None:
+    output = _runs(swarm_store, "--by", "persona", "--by", "runner")
+
+    assert "persona=careful/v1, runner=agent: 1 run" in output
+    assert "persona=careful/v1, runner=workflow: 1 run" in output
+    assert "persona=hurried/v1, runner=agent: 1 run" in output
+    assert "persona=hurried/v1, runner=workflow: 1 run" in output
+    assert "persona=none, runner=agent: 2 runs" in output
+
+
+def test_by_batch_and_by_merchant(swarm_store: Path) -> None:
+    by_batch = _runs(swarm_store, "--by", "batch")
+    by_merchant = _runs(swarm_store, "--by", "merchant")
+
+    assert "batch=B1: 4 runs" in by_batch
+    assert "batch=B2: 1 run" in by_batch
+    assert "batch=none: 1 run" in by_batch
+    assert "merchant=acme: 1 run" in by_merchant
+    assert "merchant=demo: 5 runs" in by_merchant
+
+
+def test_batch_and_persona_filters_combine(swarm_store: Path) -> None:
+    output = _runs(swarm_store, "--batch", "B1", "--persona", "hurried/v1")
+
+    assert "All runs: 2 runs" in output
+
+
+def test_runner_and_merchant_filters(swarm_store: Path) -> None:
+    assert "All runs: 2 runs" in _runs(swarm_store, "--runner", "workflow")
+    assert "All runs: 1 run" in _runs(swarm_store, "--merchant", "acme")

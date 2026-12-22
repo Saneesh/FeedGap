@@ -34,6 +34,7 @@ def test_three_runs_give_their_counts_tokens_and_cost() -> None:
         Outcome.PICKED: 2,
         Outcome.NO_PICK: 0,
         Outcome.STEP_LIMIT: 0,
+        Outcome.BUDGET: 0,
         Outcome.ERROR: 1,
     }
     assert summary.mean_steps == 2.0  # (3 + 2 + 1) / 3
@@ -43,6 +44,7 @@ def test_three_runs_give_their_counts_tokens_and_cost() -> None:
     assert summary.cache_read_tokens == 1000
     assert summary.cost == Decimal("0.00319")  # 0.00119 + 0.002
     assert summary.runs_without_cost == 1
+    assert summary.cached_calls == 0
 
 
 def test_call_durations_use_the_nearest_rank_method() -> None:
@@ -81,3 +83,12 @@ def test_nearest_rank_is_not_pushed_up_by_float_rounding() -> None:
 
     # In float, 0.07 × 100 is 7.000000000000001; the position must still be 7.
     assert nearest_rank(values, 0.07) == 7.0
+
+
+def test_cached_calls_are_counted_over_every_run() -> None:
+    cached = a_run(a_step(cached=True, attempts=0), a_step(cached=True, attempts=0), run_id="d")
+
+    summary = summarise((RUN_A, cached))
+
+    assert summary is not None
+    assert summary.cached_calls == 2

@@ -18,7 +18,8 @@ class Summary:
     """Totals over some runs.
 
     `cost` sums the runs whose cost is known; `runs_without_cost` counts the others, so a total
-    is never mistaken for complete. Call durations are None when the runs made no model call.
+    is never mistaken for complete. `cached_calls` counts the model calls answered from the
+    response cache, which cost nothing. Call durations are None when the runs made no model call.
     """
 
     runs: int
@@ -28,6 +29,7 @@ class Summary:
     output_tokens: int
     reasoning_tokens: int
     cache_read_tokens: int
+    cached_calls: int
     cost: Decimal
     runs_without_cost: int
     median_call_seconds: float | None
@@ -51,6 +53,7 @@ def summarise(records: Sequence[RunRecord]) -> Summary | None:
         output_tokens=_sum(step.output_tokens for step in steps),
         reasoning_tokens=_sum(step.reasoning_tokens for step in steps),
         cache_read_tokens=_sum(step.cache_read_tokens for step in steps),
+        cached_calls=sum(step.cached for step in steps),
         cost=sum((cost for cost in costs if cost is not None), Decimal(0)),
         runs_without_cost=sum(cost is None for cost in costs),
         median_call_seconds=nearest_rank(durations, 0.5) if durations else None,

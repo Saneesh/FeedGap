@@ -105,6 +105,25 @@ class DuplicateRunError(RunStoreError):
 
 
 @dataclass(frozen=True)
+class RunFilter:
+    """Which runs to select. Each field left as None selects every run; set fields combine with
+    "and".
+
+    `min_reasoning_tokens` keeps runs whose steps used at least that many reasoning tokens in
+    total; `min_call_seconds` keeps runs with at least one model call that long.
+    """
+
+    since: datetime | None = None
+    outcome: Outcome | None = None
+    provider: str | None = None
+    model: str | None = None
+    prompt: str | None = None
+    mission: str | None = None
+    min_reasoning_tokens: int | None = None
+    min_call_seconds: float | None = None
+
+
+@dataclass(frozen=True)
 class RunStore:
     """One SQLite file of runs. Each method opens its own connection and closes it again."""
 
@@ -165,11 +184,51 @@ class RunStore:
             ).fetchall()
         return _record(run, steps, calls)
 
+    def select(self, run_filter: RunFilter) -> tuple[RunRecord, ...]:
+        """The stored runs that `run_filter` selects, oldest first."""
+        where, values = _where(run_filter)
+        with self.connect() as connection:
+            rows = connection.execute(
+                f"SELECT run_id FROM runs WHERE {where} ORDER BY started_at, run_id", values
+            ).fetchall()
+        return tuple(self.load(row["run_id"]) for row in rows)
+
     def run_ids(self) -> tuple[str, ...]:
         """Every stored run's ID, oldest first."""
         with self.connect() as connection:
             rows = connection.execute("SELECT run_id FROM runs ORDER BY started_at, run_id")
             return tuple(row["run_id"] for row in rows)
+
+
+def _where(run_filter: RunFilter) -> tuple[str, tuple[object, ...]]:
+    """The SQL condition for `run_filter`, with `?` for each value, and the values in order."""
+    conditions = ["1 = 1"]  # always true, so the joined text is valid with no filter set
+    values: list[object] = []
+    columns = {
+        "outcome": run_filter.outcome.value if run_filter.outcome is not None else None,
+        "provider": run_filter.provider,
+        "model": run_filter.model,
+        "prompt_id": run_filter.prompt,
+        "mission_id": run_filter.mission,
+    }
+    for column, value in columns.items():
+        if value is not None:
+            conditions.append(f"{column} = ?")
+            values.append(value)
+    if run_filter.since is not None:
+        # Every time is stored in the same UTC text format, so comparing text compares times.
+        conditions.append("started_at >= ?")
+        values.append(_utc_text(run_filter.since))
+    if run_filter.min_reasoning_tokens is not None:
+        conditions.append(
+            "run_id IN (SELECT run_id FROM steps GROUP BY run_id"
+            " HAVING COALESCE(SUM(reasoning_tokens), 0) >= ?)"
+        )
+        values.append(run_filter.min_reasoning_tokens)
+    if run_filter.min_call_seconds is not None:
+        conditions.append("run_id IN (SELECT run_id FROM steps WHERE duration_seconds >= ?)")
+        values.append(run_filter.min_call_seconds)
+    return " AND ".join(conditions), tuple(values)
 
 
 def _stored_version(connection: sqlite3.Connection) -> str | None:
@@ -285,5 +344,8 @@ def _step(row: sqlite3.Row, calls: tuple[ToolCallRecord, ...]) -> Step:
 
 
 def _utc_text(moment: datetime) -> str:
-    """`moment` as ISO-8601 text in UTC, such as `2026-12-21T09:00:00+00:00`."""
-    return moment.astimezone(UTC).isoformat()
+    """`moment` as ISO-8601 text in UTC, such as `2026-12-21T09:00:00.000000+00:00`.
+
+    Always with microseconds, so every stored time has the same length and text order is time order.
+    """
+    return moment.astimezone(UTC).isoformat(timespec="microseconds")

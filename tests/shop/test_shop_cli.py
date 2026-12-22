@@ -4,10 +4,7 @@
 its client, for this test only, so no test reaches Groq.
 """
 
-import socket
-from decimal import Decimal
 from pathlib import Path
-from typing import Any
 
 import pytest
 from langchain_core.language_models import BaseChatModel
@@ -15,12 +12,13 @@ from scripted_model import ScriptedChatModel, tool_reply
 from typer.testing import CliRunner
 
 from feedgap import cli
-from feedgap.catalog.product import Attribute, Product
 from feedgap.config.roles import Role
 from feedgap.config.settings import Settings
-from feedgap.feed.jsonl import export_feed
 
 runner = CliRunner()
+
+# Every test here runs in an empty folder with tracing off and no network (see conftest.py).
+pytestmark = pytest.mark.usefixtures("no_network", "isolated")
 
 MISSION = "slim-quiet-dishwasher"
 SLIM = {"field": "width", "operator": "max", "value": 45, "unit": "cm"}
@@ -29,41 +27,6 @@ PICK = (
     "submit_pick",
     {"product_id": "DW-001", "confirmed": ["width 44.5 cm"], "reasons": "It fits the gap."},
 )
-
-
-@pytest.fixture(autouse=True)
-def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fail any test that opens a network connection."""
-
-    def refuse_connection(*args: Any, **kwargs: Any) -> socket.socket:
-        raise AssertionError("feedgap shop tests must not open a network connection")
-
-    monkeypatch.setattr(socket, "socket", refuse_connection)
-    monkeypatch.setattr(socket, "create_connection", refuse_connection)
-
-
-@pytest.fixture
-def configured(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "groq:test-model")
-    monkeypatch.setenv("GROQ_API_KEY", "gsk-test-secret")
-
-
-@pytest.fixture
-def feed(tmp_path: Path) -> Path:
-    def dishwasher(product_id: str, width: str) -> Product:
-        return Product(
-            product_id=product_id,
-            category="dishwasher",
-            title=f"Dishwasher {product_id}",
-            attributes={
-                "width": Attribute(value=Decimal(width), unit="cm"),
-                "noise": Attribute(value=Decimal(44), unit="dB"),
-            },
-        )
-
-    path = tmp_path / "feed.jsonl"
-    export_feed((dishwasher("DW-001", "44.5"), dishwasher("DW-002", "60")), path)
-    return path
 
 
 def use_model(monkeypatch: pytest.MonkeyPatch, model: BaseChatModel) -> list[Role]:

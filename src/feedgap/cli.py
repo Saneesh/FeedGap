@@ -1,5 +1,6 @@
 """FeedGap's command line."""
 
+import sqlite3
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -20,12 +21,25 @@ from feedgap.scan.compare import compare, expected_findings, findings_of
 from feedgap.scan.conflicts import check_feed_conflicts
 from feedgap.scan.gaps import scan_feed_gaps
 from feedgap.scan.report import comparison_report, findings_report
-from feedgap.shop.agent import DEFAULT_MAX_STEPS, SHOPPER_PROMPT_ID, Outcome, run_shopper, utc_now
+from feedgap.shop.agent import (
+    DEFAULT_MAX_STEPS,
+    SHOPPER_PROMPT_ID,
+    Outcome,
+    RunRecord,
+    run_shopper,
+    utc_now,
+)
 from feedgap.shop.missions import load_missions
 from feedgap.shop.report import run_cost_lines, run_header, run_report, run_version_lines
 from feedgap.shop.view import FeedView
 from feedgap.synth.answer_key import AnswerKeyError, read_answer_key
 from feedgap.synth.write import DEFAULT_COUNT, DEFAULT_OUT, DEFAULT_SEED, write_catalog
+from feedgap.telemetry.logs import log_to_file
+from feedgap.telemetry.settings import load_telemetry_settings
+from feedgap.telemetry.tracing import setup_tracing
+
+# The log file sits beside the run store, so one folder holds both.
+LOG_FILE_NAME = "feedgap.log.jsonl"
 
 app = typer.Typer(no_args_is_help=True, help="Find the product facts AI shoppers can't see.")
 config_app = typer.Typer(no_args_is_help=True, help="Inspect FeedGap's configuration.")
@@ -114,6 +128,7 @@ def shop(
     max_steps: Annotated[int, typer.Option(min=1, help="Most model calls the run may make.")] = (
         DEFAULT_MAX_STEPS
     ),
+    store: StoreOption = DEFAULT_STORE_PATH,
 ) -> None:
     """Run one AI shopper on a mission. Calls the configured persona model (one call per step)."""
     # Everything that can be wrong is checked first, so a bad mission, feed or setting never costs
@@ -128,6 +143,7 @@ def shop(
     try:
         products = import_feed(feed)
         settings = load_settings()
+        telemetry_settings = load_telemetry_settings()
         # Building the client sends no request; it fails here for a provider with no client yet.
         model = chat_model_for(Role.PERSONA, settings)
     except FeedError as error:
@@ -137,13 +153,39 @@ def shop(
     model_ref = settings.models[Role.PERSONA]
     prompt = load_prompt(SHOPPER_PROMPT_ID)
     typer.echo("\n".join(run_header(mission, model_ref, prompt.id, max_steps)))
-    record = run_shopper(
-        model, model_ref, prompt, mission, FeedView.of(products, packs), max_steps=max_steps
-    )
-    typer.echo("\n".join(run_report(record)))
+    tracing = setup_tracing(telemetry_settings)
+    try:
+        with log_to_file(store.parent / LOG_FILE_NAME, telemetry_settings.log_level):
+            record = run_shopper(
+                model,
+                model_ref,
+                prompt,
+                mission,
+                FeedView.of(products, packs),
+                max_steps=max_steps,
+                prices=load_shipped_prices(),
+                telemetry=tracing.telemetry,
+            )
+    finally:
+        # Send the spans still queued, waiting at most a few seconds, even if the run raised.
+        tracing.close()
+    saved = _save(record, store)
+    typer.echo("\n".join(run_report(record) + run_cost_lines(record)))
+    if not saved:
+        raise typer.Exit(code=1)
     # A shopper that finds nothing still answered; only a failed model call is a failed command.
     if record.outcome is Outcome.ERROR:
         raise typer.Exit(code=1)
+
+
+def _save(record: RunRecord, store: Path) -> bool:
+    """Save `record` to the store; on failure say why on stderr and return False."""
+    try:
+        RunStore.open(store).save(record)
+    except (RunStoreError, sqlite3.Error, OSError) as error:
+        typer.echo(f"The run was not saved to the run store {store}: {error}", err=True)
+        return False
+    return True
 
 
 @app.command("prices")

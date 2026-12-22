@@ -1,13 +1,17 @@
-"""A small hand-written feed for the shopper tool tests.
+"""Fixtures for the shopper tests: a small hand-written feed, and a setup for command tests.
 
 pytest loads `conftest.py` automatically: its fixtures are available to every test in this folder.
 """
 
+import socket
 from decimal import Decimal
+from pathlib import Path
+from typing import Any
 
 import pytest
 
 from feedgap.catalog.product import Attribute, Product
+from feedgap.feed.jsonl import export_feed
 from feedgap.packs.pack import load_packs
 from feedgap.shop.view import FeedView
 
@@ -51,3 +55,49 @@ def view() -> FeedView:
         Product(product_id="RF-001", category="refrigerator", title="Fridge freezer"),
     )
     return FeedView.of(products, load_packs())
+
+
+@pytest.fixture
+def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail any test that opens a network connection."""
+
+    def refuse_connection(*args: Any, **kwargs: Any) -> socket.socket:
+        raise AssertionError("feedgap shop tests must not open a network connection")
+
+    monkeypatch.setattr(socket, "socket", refuse_connection)
+    monkeypatch.setattr(socket, "create_connection", refuse_connection)
+
+
+@pytest.fixture
+def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Run in an empty folder with tracing off.
+
+    The default run store and log file then land in the test's own folder, never in the
+    repository's `data/runs/`, and no `.env` file is read.
+    """
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("FEEDGAP_TRACING", "off")
+
+
+@pytest.fixture
+def configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "groq:test-model")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test-secret")
+
+
+@pytest.fixture
+def feed(tmp_path: Path) -> Path:
+    def dishwasher(product_id: str, width: str) -> Product:
+        return Product(
+            product_id=product_id,
+            category="dishwasher",
+            title=f"Dishwasher {product_id}",
+            attributes={
+                "width": Attribute(value=Decimal(width), unit="cm"),
+                "noise": Attribute(value=Decimal(44), unit="dB"),
+            },
+        )
+
+    path = tmp_path / "feed.jsonl"
+    export_feed((dishwasher("DW-001", "44.5"), dishwasher("DW-002", "60")), path)
+    return path

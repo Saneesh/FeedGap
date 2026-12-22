@@ -93,7 +93,7 @@ chat model, or opens a network connection.
   - richer listing text in the generator.
 
   Verify: every decision in design.md has an entry.
-- [ ] 9.4 Run `uv run ruff format`, `uv run ruff check`, `uv run pyright`, `uv run pytest` and `openspec validate stage-04-retrieval --strict`, then summarise the stage and suggest the tag `stage-04`. Verify: all checks pass.
+- [x] 9.4 Run `uv run ruff format`, `uv run ruff check`, `uv run pyright`, `uv run pytest` and `openspec validate stage-04-retrieval --strict`, then summarise the stage and suggest the tag `stage-04`. Verify: all checks pass.
 
 ## Workflow follow-up
 

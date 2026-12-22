@@ -5,8 +5,8 @@ feed or setting never costs a model call.
 """
 
 import uuid
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, NoReturn
@@ -119,7 +119,19 @@ def swarm(
     """Run every persona on every mission, in parallel, within the run and batch caps."""
     if ctx.invoked_subcommand is not None:
         return
-    setup = _prepare(feed, personas, missions, repeats, runner, prompt_id)
+
+    def plan_from(known: Mapping[str, Mission], model: str, feed_fingerprint: str) -> Plan:
+        return Plan(
+            personas=choose_personas(personas, persona_ids()),
+            missions=choose_missions(missions, known),
+            repeats=repeats,
+            runners=choose_runners(runner),
+            prompt_id=prompt_id,
+            model=model,
+            feed_fingerprint=feed_fingerprint,
+        )
+
+    setup = _prepare(feed, prompt_id, plan_from)
     if dry_run:
         stored = _stored_costs(store, setup.plan.model)
         run_cap = setup.gateway_settings.run_budget if setup.price else None
@@ -128,13 +140,7 @@ def swarm(
             "\n".join(dry_run_lines(setup.plan, estimate, setup.gateway_settings, max_steps))
         )
         return
-    if "workflow" in setup.plan.runners:
-        _fail("The workflow runner is not available yet. Use --runner agent.")
-    if setup.price is None and not allow_unpriced:
-        _fail(
-            f"The model {setup.plan.model} has no price, so its cost can't be known or capped. "
-            "Give --allow-unpriced to run the batch uncapped."
-        )
+    _check_runnable(setup, allow_unpriced=allow_unpriced)
     batch = BatchRecord(
         batch_id=str(uuid.uuid4()),
         started_at=utc_now(),
@@ -146,10 +152,101 @@ def swarm(
     )
     run_store = _open_store(store)
     run_store.save_batch(batch)
-    cells = setup.plan.cells()
+    _run_and_report(setup, batch, setup.plan.cells(), run_store, workers, max_steps)
+
+
+@swarm_app.command("resume")
+def resume(
+    batch_id: Annotated[str, typer.Argument(help="The batch's ID, as `feedgap swarm` printed it.")],
+    feed: Annotated[Path, typer.Option(help="JSON Lines feed the shoppers search.")] = (
+        DEFAULT_OUT / "feed.jsonl"
+    ),
+    max_steps: Annotated[int, typer.Option(min=1, help="Most model calls a run may make.")] = (
+        DEFAULT_MAX_STEPS
+    ),
+    store: Annotated[Path, typer.Option("--store", help="The run store file.")] = (
+        DEFAULT_STORE_PATH
+    ),
+    workers: Annotated[int, typer.Option(min=1, help="Runs at the same time.")] = 4,
+    allow_unpriced: Annotated[
+        bool,
+        typer.Option("--allow-unpriced", help="Run a model with no price, with no cost cap."),
+    ] = False,
+) -> None:
+    """Run the cells of a stopped batch that have no saved run, with the batch's own plan.
+
+    The current caps apply; the batch's cost so far counts against the batch cap.
+    """
+    if not store.exists():
+        _fail(f"There is no batch {batch_id!r}: there is no run store at {store}.")
+    run_store = _open_store(store)
+    try:
+        batch = run_store.load_batch(batch_id)
+    except RunStoreError as error:
+        _fail(str(error))
+    stored_plan = Plan.from_mapping(batch.plan)
+
+    def same_plan(known: Mapping[str, Mission], model: str, feed_fingerprint: str) -> Plan:
+        """The batch's plan, refused if today's model or feed isn't the one it was run with."""
+        if model != stored_plan.model:
+            raise PlanError(
+                f"Batch {batch_id} was run with the model {stored_plan.model}, but the persona "
+                f"model is now {model}. Set FEEDGAP_DEFAULT_MODEL back to resume it."
+            )
+        if feed_fingerprint != stored_plan.feed_fingerprint:
+            raise PlanError(
+                f"Batch {batch_id} was run on the feed {stored_plan.feed_fingerprint[:12]}, but "
+                f"{feed} is the feed {feed_fingerprint[:12]}. Give the batch's feed with --feed."
+            )
+        return stored_plan
+
+    setup = _prepare(feed, stored_plan.prompt_id, same_plan)
+    done = {_cell_of(run) for run in run_store.batch_runs(batch_id)}
+    missing = tuple(cell for cell in stored_plan.cells() if cell not in done)
+    if not missing:
+        typer.echo(f"Batch {batch_id} is complete: all {len(done)} cells have a run.")
+        return
+    _check_runnable(setup, allow_unpriced=allow_unpriced)
+    # The current caps apply, so a batch stopped at its cap can be finished by raising it.
+    resumed = replace(
+        batch,
+        run_budget=setup.gateway_settings.run_budget if setup.price else None,
+        batch_budget=setup.gateway_settings.batch_budget if setup.price else None,
+    )
+    run_store.update_batch(batch_id, BatchStatus.RUNNING, batch.cost)
+    typer.echo(
+        f"Resuming batch {batch_id}: {len(missing)} of {len(stored_plan.cells())} cells left"
+    )
+    _run_and_report(setup, resumed, missing, run_store, workers, max_steps)
+
+
+def _cell_of(record: RunRecord) -> Cell:
+    """The cell a saved run belongs to."""
+    return Cell(record.persona_id, record.mission_id, record.repeat or 1, record.runner)
+
+
+def _check_runnable(setup: _Setup, *, allow_unpriced: bool) -> None:
+    """Fail before any model call for a plan that can't run yet, or can't be capped."""
+    if "workflow" in setup.plan.runners:
+        _fail("The workflow runner is not available yet. Use --runner agent.")
+    if setup.price is None and not allow_unpriced:
+        _fail(
+            f"The model {setup.plan.model} has no price, so its cost can't be known or capped. "
+            "Give --allow-unpriced to run the batch uncapped."
+        )
+
+
+def _run_and_report(
+    setup: _Setup,
+    batch: BatchRecord,
+    cells: tuple[Cell, ...],
+    store: RunStore,
+    workers: int,
+    max_steps: int,
+) -> None:
     typer.echo(f"Batch {batch.batch_id}: {len(cells)} cells on {workers} workers")
     typer.echo(f"Caps:  {_caps_text(batch)}")
-    result = _run(setup, batch, cells, run_store, workers=workers, max_steps=max_steps)
+    result = _run(setup, batch, cells, store, workers=workers, max_steps=max_steps)
     typer.echo(f"Batch {batch.batch_id}: {result.status.value}, {len(result.runs)} runs saved")
     typer.echo("\n".join(_stop_lines(batch.batch_id, result)))
 
@@ -228,10 +325,13 @@ def _cell_runner(
     return run_cell
 
 
-def _prepare(
-    feed: Path, personas: str | None, missions: str, repeats: int, runner: str, prompt_id: str
-) -> _Setup:
-    """Check every option, the feed and the settings, and build the plan. Fails naming a problem."""
+# Builds the plan from the missions, the persona model (`provider:model ID`) and the feed's
+# fingerprint; raises `PlanError` for a plan that can't be made.
+PlanFrom = Callable[[Mapping[str, Mission], str, str], Plan]
+
+
+def _prepare(feed: Path, prompt_id: str, plan_from: PlanFrom) -> _Setup:
+    """Check the feed, the settings and the prompt, and build the plan. Fails naming a problem."""
     if not feed.is_file():
         _fail(f"There is no feed at {feed}. Run `feedgap data generate` to make one.")
     try:
@@ -244,14 +344,8 @@ def _prepare(
         gateway_settings = load_gateway_settings()
         telemetry_settings = load_telemetry_settings()
         prompt = load_prompt(prompt_id)
-        plan = Plan(
-            personas=choose_personas(personas, persona_ids()),
-            missions=choose_missions(missions, known_missions),
-            repeats=repeats,
-            runners=choose_runners(runner),
-            prompt_id=prompt.id,
-            model=_model_text(settings.models[Role.PERSONA]),
-            feed_fingerprint=view.fingerprint,
+        plan = plan_from(
+            known_missions, _model_text(settings.models[Role.PERSONA]), view.fingerprint
         )
         personas_loaded = {p: load_persona(p) for p in plan.personas if p is not None}
     except (FeedError, PromptError, MissionError, PlanError, PersonaError) as error:

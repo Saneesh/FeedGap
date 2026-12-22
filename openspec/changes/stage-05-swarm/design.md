@@ -277,7 +277,9 @@ Alternatives considered:
   - a blocked batch cap ends it `budget`;
   - otherwise it ends `done`.
 - **Resume** recomputes the plan's cells, takes away those with a saved run, and runs the rest. It
-  refuses a different model or feed.
+  refuses a different model or feed. It uses the current caps, so a batch stopped at its cap can be
+  finished by raising `FEEDGAP_BATCH_BUDGET`; the batch's cost so far still counts against the cap.
+  The batch record keeps the caps it started with.
 
 **Why the problem needs it:** one run per mission can't separate a feed's effect from chance and
 shopper style. Repeats and personas can, but only at a scale that needs parallel runs, a budget and

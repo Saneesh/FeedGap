@@ -349,7 +349,38 @@ flowchart LR
     AGENT --> PICK[submit_pick<br/>structured answer]
 ```
 
-### 12. Where the code lives
+### 12. Richer listing text in the generator
+
+Found at checkpoint 1: on the generated catalog, `quiet` matched no listing and `family` matched
+nearly every dishwasher. Every description came from one template ("built for everyday family use"),
+so text search had almost nothing to find, and its numbers would have measured the template, not
+the methods. The user chose to enrich the generator.
+
+- `src/feedgap/synth/phrases.py` holds, for each category and field, a few sentences for a **low**
+  value (in the bottom third of the pack's range) and a **high** value (the top third), only where a
+  shop would say it. For example, quiet (low noise) gets a phrase, but loud does not.
+- Rendering adds one sentence per field whose true value is in a band, after the opening sentence.
+  The opener becomes "built for everyday use".
+- A sentence is picked with `zlib.crc32` of the product ID and field, not the generator's random
+  stream. So the same seed gives the same values, planted problems and answer key, and only the
+  descriptions change.
+- **No digits** appear in a phrase, so no phrase states a value. The gap scan, the conflict check,
+  the answer key and a shopper's rule that a requirement is confirmed only by a stated value are all
+  unaffected.
+- **No phrase for a planted field:** the draft records which fields were planted, and rendering skips
+  them. "Slimline" on a product whose width the feed hides would be a hint FeedGap's problem must not
+  get for free, and it would inflate hidden-fact recall.
+
+Alternatives considered:
+
+- **Keeping the catalog and reporting the limit:** the stage's retrieval numbers would then say
+  little about the methods.
+- **Writing listings with an LLM:** each run would need paid calls, and it would be neither
+  reproducible nor checkable.
+- **Phrases that include values ("only 42 dB"):** these would change what the gap scan and the
+  conflict check see, and so the stage 1 answer key.
+
+### 13. Where the code lives
 
 `src/feedgap/retrieval/` holds:
 

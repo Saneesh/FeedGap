@@ -22,6 +22,9 @@ chat model, or opens a network connection.
 - [x] 2.1 First failing tests: the only listing whose description says `quiet` ranks first for `quiet dishwasher`; `setting` matches a listing with `settings`; equal BM25 scores are ordered by product ID; a category limits the results; with no category, every category is searched. Add the FTS5 table (`porter unicode61`) over title, bullets and description, and keyword search ranked by `bm25()`. Verify: the tests pass.
 - [x] 2.2 First failing tests: `"slim" AND (45cm)*` searches the words `slim`, `and` and `45cm` without an error; `?!` is rejected, saying the query has no words; a query word that no listing contains gives an empty ranking. Implement query splitting (`\w+`, each word quoted, joined with OR). Verify: the tests pass.
 
+- [ ] 2.3 Add the `synthetic-catalog` delta to this change. First failing tests: a dishwasher whose true noise is in the bottom third of the pack's range has one of the quiet sentences in its description; one in the middle third has none; a product whose noise has a planted problem has no noise sentence; no phrase contains a digit; the same product ID always gets the same sentence; the description no longer says "family" unless a phrase does. Implement `src/feedgap/synth/phrases.py`, the draft's record of planted fields, and the rendering. Verify: the tests pass, and every stage 1 test (reproducibility, clean products scan clean, scan scores against the answer key) passes unchanged.
+- [ ] 2.4 Regenerate `data/generated/` with `feedgap data generate`, and check keyword search again: `quiet` now finds the dishwashers whose noise is low and not planted. First failing test, on the default catalog: every keyword result for `quiet` in `dishwasher` has a stated noise in the pack's bottom third. Verify: the test passes, and the README's generate step still runs as written.
+
 ## 3. Optional embeddings
 
 - [ ] 3.1 Add `fastembed` as the optional extra `embeddings` with `uv add --optional embeddings fastembed`, and to the dev group (as `feedgap[embeddings]`, or `fastembed` if uv refuses the self-reference). This dependency is approved for this stage. Check fastembed's current documentation for `TextEmbedding`, `cache_dir`, `embed`, `query_embed` and `passage_embed`, and record what it says in design.md decision 4. Add `data/models/` to `.gitignore`. Verify: `uv sync --locked` succeeds, `fastembed` imports, and `git check-ignore data/models/x` prints the path.
@@ -85,7 +88,8 @@ chat model, or opens a network connection.
   - `shopper/v2` as the default, with the same tools for every prompt;
   - ground truth from true values and recall on hidden facts;
   - the production mapping;
-  - the RAG pipeline mapping.
+  - the RAG pipeline mapping;
+  - richer listing text in the generator.
 
   Verify: every decision in design.md has an entry.
 - [ ] 9.4 Run `uv run ruff format`, `uv run ruff check`, `uv run pyright`, `uv run pytest` and `openspec validate stage-04-retrieval --strict`, then summarise the stage and suggest the tag `stage-04`. Verify: all checks pass.

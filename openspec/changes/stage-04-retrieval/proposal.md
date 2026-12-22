@@ -17,6 +17,11 @@ of shoppers on this index, so it has to exist, and be measured, before then.
 - **A product index in SQLite:** every run builds an in-memory SQLite index of the feed. Structured
   attributes are stored in each category pack's unit, with any value the gap scan rejects stored as
   empty, so `search_products` becomes an SQL query with exactly the results it has today.
+- **Richer synthetic listing text:** the stage 1 generator's descriptions were one template with
+  almost no descriptive words (no listing said "quiet"; every one said "family"). Each product now
+  gets short descriptive sentences chosen from its true values, such as "Whisper-quiet, so you can
+  talk over it.", with no digits, and none for a field with a planted problem. The same seed gives
+  the same values and problems; only the description text changes.
 - **Keyword search:** the listing text (title, bullet points and description) is indexed with SQLite's
   full-text search (FTS5) and ranked by BM25.
 - **Embedding search, optional:** with `FEEDGAP_EMBEDDINGS=on` and the `embeddings` extra installed,
@@ -73,6 +78,8 @@ Out of scope for this stage:
 
 ### Modified Capabilities
 
+- `synthetic-catalog`: listing descriptions gain descriptive sentences drawn from each product's true
+  values, never for a field with a planted problem.
 - `shopper-tools`: a new `search_text` tool. `search_products` keeps every requirement and runs on
   the index.
 - `shopper-agent`: the shop command defaults to prompt `shopper/v2`, takes `--prompt`, and prints
@@ -80,6 +87,8 @@ Out of scope for this stage:
 
 ## Impact
 
+- The generator (`src/feedgap/synth/draft.py`, `plant.py` and a new `phrases.py`) changes its
+  description text, so a generated `data/generated/` must be regenerated with `feedgap data generate`.
 - New code in `src/feedgap/retrieval/`: the index, keyword search, embeddings, fusion, queries, truth,
   metrics and report. Also changes to `shop/view.py`, `shop/tools.py`, `shop/agent_tools.py`, the shop
   command and `cli.py`, a new prompt file `prompts/shopper/v2.md`, a shipped

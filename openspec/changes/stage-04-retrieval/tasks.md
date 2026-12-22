@@ -34,7 +34,7 @@ chat model, or opens a network connection.
 
 ## 4. Hybrid ranking
 
-- [ ] 4.1 First failing tests: with A 1st by keyword and 3rd by embeddings, and B 2nd by keyword and 1st by embeddings, B scores 1/62 + 1/61 and ranks above A; a product found only by embeddings scores 1/61 and is kept; ties go to the product ID. Implement RRF with k = 60 in `src/feedgap/retrieval/fusion.py`. Verify: the tests pass.
+- [x] 4.1 First failing tests: with A 1st by keyword and 3rd by embeddings, and B 2nd by keyword and 1st by embeddings, B scores 1/62 + 1/61 and ranks above A; a product found only by embeddings scores 1/61 and is kept; ties go to the product ID. Implement RRF with k = 60 in `src/feedgap/retrieval/fusion.py`. Verify: the tests pass.
 - [ ] 4.2 First failing tests: text search with embeddings off returns the keyword ranking unchanged, with method `keyword`; with a fake embedder it returns the fused ranking, with method `hybrid`. Implement the text search entry point over the index and the optional embedder. Verify: the tests pass.
 
 ## 5. Optional reranking

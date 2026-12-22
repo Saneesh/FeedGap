@@ -39,6 +39,8 @@ checked in the package: `openinference.span.kind` (`AGENT`, `LLM`, `TOOL`), `llm
 
 - Sampling, trimming or batching spans for hundreds of runs (stage 5 measures first).
 - A dashboard. The report is text; Phoenix is the visual tool for single runs.
+- Alerts. A check on cost and steps per run that fails CI belongs to stage 6's CI gate.
+- A model gateway module. Stage 5 adds one, when retries, rate limits and caching give it real work.
 - Changing what the shopper does. This stage only observes it.
 - Time to first token. Replies aren't streamed, so only the whole call's duration is known; "a first
   token within 2 minutes" becomes "a model call of at least 2 minutes" (`--min-call-seconds`).
@@ -65,6 +67,26 @@ Each signal answers a different debugging question, which is why the problem nee
   count, while stored records can.
 - Alternative: traces only, using Phoenix's UI for totals. Rejected: Phoenix can't slice by our own
   fields offline, and its totals vanish when its database is cleared.
+
+### Mapping to a production telemetry pipeline
+
+A production setup usually records every model call once, at an LLM gateway, and sends it on to four
+places. FeedGap keeps that shape with local stand-ins, so each piece can be swapped later:
+
+| Production piece | Examples | FeedGap's stand-in | When |
+|---|---|---|---|
+| LLM gateway | LiteLLM proxy, Portkey | The agent loop's one model-call point and the telemetry interface | Stage 3; a gateway module in stage 5 |
+| Raw events | ClickHouse, BigQuery, Postgres | SQLite run store | Stage 3 |
+| Metrics | Prometheus, Datadog | `feedgap runs`, computed from stored runs | Stage 3 |
+| Dashboards and alerts | Grafana, Datadog monitors | Text report; a cost and steps check in CI | Stage 3; the alert in stage 6 |
+| Logs | Loki, CloudWatch Logs | JSON lines file | Stage 3 |
+| Traces | Langfuse, Jaeger, Datadog APM | Phoenix over OTLP | Stage 3 |
+
+- Chosen: document the mapping in the stage doc and `docs/decisions.md`; build only the stand-ins.
+- Alternative: run a gateway service, an OpenTelemetry Collector and Prometheus with Grafana locally.
+  Rejected: they need containers on an 8 GB machine, and a single-user tool with one provider gets no
+  new answers from them.
+- The full production version is written up in stage 13's production doc.
 
 ### Phoenix, started with `uvx`
 

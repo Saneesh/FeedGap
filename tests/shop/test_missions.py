@@ -89,6 +89,13 @@ def test_loads_missions_by_id(tmp_path: Path) -> None:
     assert mission.requirements == (_filter(value="45"),)
 
 
+def test_mission_without_core_is_not_core_and_core_true_is(tmp_path: Path) -> None:
+    missions = load_missions(_write(tmp_path, _mission(), _mission(id="key", core=True)))
+
+    assert missions["narrow-dishwasher"].core is False
+    assert missions["key"].core is True
+
+
 def test_requirement_on_unknown_field_names_mission_and_field(tmp_path: Path) -> None:
     bad = _mission(
         requirements=[{"field": "colour", "operator": "equals", "value": 1, "unit": "pcs"}]

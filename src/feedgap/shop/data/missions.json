@@ -7,7 +7,8 @@
       "requirements": [
         {"field": "width", "operator": "max", "value": 45, "unit": "cm"},
         {"field": "noise", "operator": "max", "value": 46, "unit": "dB"}
-      ]
+      ],
+      "core": true
     },
     {
       "id": "family-dishwasher",
@@ -16,7 +17,8 @@
       "requirements": [
         {"field": "width", "operator": "min", "value": 55, "unit": "cm"},
         {"field": "place_settings", "operator": "min", "value": 12, "unit": "pcs"}
-      ]
+      ],
+      "core": true
     },
     {
       "id": "narrow-fridge-freezer",
@@ -25,7 +27,8 @@
       "requirements": [
         {"field": "width", "operator": "max", "value": 60, "unit": "cm"},
         {"field": "total_capacity", "operator": "min", "value": 300, "unit": "l"}
-      ]
+      ],
+      "core": true
     },
     {
       "id": "compact-quiet-fridge",
@@ -34,7 +37,8 @@
       "requirements": [
         {"field": "height", "operator": "max", "value": 125, "unit": "cm"},
         {"field": "noise", "operator": "max", "value": 37, "unit": "dB"}
-      ]
+      ],
+      "core": true
     },
     {
       "id": "big-drum-washer",
@@ -43,7 +47,8 @@
       "requirements": [
         {"field": "capacity", "operator": "min", "value": 9, "unit": "kg"},
         {"field": "spin_speed", "operator": "min", "value": 1400, "unit": "rpm"}
-      ]
+      ],
+      "core": true
     },
     {
       "id": "shallow-washer",
@@ -51,7 +56,232 @@
       "request": "My utility room is tight. The washing machine can be at most 50 cm deep.",
       "requirements": [
         {"field": "depth", "operator": "max", "value": 50, "unit": "cm"}
-      ]
+      ],
+      "core": true
+    },
+    {
+      "id": "dw-quiet-open-plan",
+      "category": "dishwasher",
+      "request": "Our kitchen is open plan, so I want a really quiet dishwasher, no louder than 44 dB.",
+      "requirements": [
+        {"field": "noise", "operator": "max", "value": 44, "unit": "dB"}
+      ],
+      "core": false
+    },
+    {
+      "id": "dw-low-worktop",
+      "category": "dishwasher",
+      "request": "It has to slide under a low worktop, so no taller than 82 cm.",
+      "requirements": [
+        {"field": "height", "operator": "max", "value": 82, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "dw-shallow-cabinets",
+      "category": "dishwasher",
+      "request": "Our cabinets are shallow. The dishwasher can be at most 55 cm deep.",
+      "requirements": [
+        {"field": "depth", "operator": "max", "value": 55, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "dw-couple",
+      "category": "dishwasher",
+      "request": "Just the two of us in a small kitchen: a slimline dishwasher, 45 cm wide at most, that still takes 8 place settings.",
+      "requirements": [
+        {"field": "width", "operator": "max", "value": 45, "unit": "cm"},
+        {"field": "place_settings", "operator": "min", "value": 8, "unit": "pcs"}
+      ],
+      "core": false
+    },
+    {
+      "id": "dw-dinner-parties",
+      "category": "dishwasher",
+      "request": "We have people round for dinner a lot and need a dishwasher that takes at least 14 place settings.",
+      "requirements": [
+        {"field": "place_settings", "operator": "min", "value": 14, "unit": "pcs"}
+      ],
+      "core": false
+    },
+    {
+      "id": "dw-replace-full-size",
+      "category": "dishwasher",
+      "request": "Replacing our old full-size dishwasher, so the new one should be at least 58 cm wide.",
+      "requirements": [
+        {"field": "width", "operator": "min", "value": 58, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "dw-big-and-quiet",
+      "category": "dishwasher",
+      "request": "A big dishwasher that's also quiet: 13 place settings or more, and 46 dB or less.",
+      "requirements": [
+        {"field": "place_settings", "operator": "min", "value": 13, "unit": "pcs"},
+        {"field": "noise", "operator": "max", "value": 46, "unit": "dB"}
+      ],
+      "core": false
+    },
+    {
+      "id": "dw-tall-units",
+      "category": "dishwasher",
+      "request": "Our kitchen units are tall, so the dishwasher should be at least 85 cm high.",
+      "requirements": [
+        {"field": "height", "operator": "min", "value": 85, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "fr-big-family",
+      "category": "refrigerator",
+      "request": "A big fridge freezer for a family that does one big shop a week, 400 litres or more.",
+      "requirements": [
+        {"field": "total_capacity", "operator": "min", "value": 400, "unit": "l"}
+      ],
+      "core": false
+    },
+    {
+      "id": "fr-under-stairs",
+      "category": "refrigerator",
+      "request": "A short fridge for a low space under the stairs, 100 cm tall at most.",
+      "requirements": [
+        {"field": "height", "operator": "max", "value": 100, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "fr-studio-flat",
+      "category": "refrigerator",
+      "request": "The fridge will be in my studio flat where I sleep, so it has to be very quiet: 35 dB or less.",
+      "requirements": [
+        {"field": "noise", "operator": "max", "value": 35, "unit": "dB"}
+      ],
+      "core": false
+    },
+    {
+      "id": "fr-tight-gap",
+      "category": "refrigerator",
+      "request": "There's only 58 cm between the wall and the cupboard. I need a fridge that narrow.",
+      "requirements": [
+        {"field": "width", "operator": "max", "value": 58, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "fr-american-style",
+      "category": "refrigerator",
+      "request": "I'd love an American-style fridge freezer, at least 85 cm wide.",
+      "requirements": [
+        {"field": "width", "operator": "min", "value": 85, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "fr-flush-worktops",
+      "category": "refrigerator",
+      "request": "Something that sits flush with my worktops: no deeper than 62 cm.",
+      "requirements": [
+        {"field": "depth", "operator": "max", "value": 62, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "fr-tall-slim",
+      "category": "refrigerator",
+      "request": "A tall fridge freezer, at least 180 cm high, but no wider than 60 cm.",
+      "requirements": [
+        {"field": "height", "operator": "min", "value": 180, "unit": "cm"},
+        {"field": "width", "operator": "max", "value": 60, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "fr-office",
+      "category": "refrigerator",
+      "request": "A little fridge for the office: 100 litres or more is enough, but it can't be taller than 120 cm.",
+      "requirements": [
+        {"field": "total_capacity", "operator": "min", "value": 100, "unit": "l"},
+        {"field": "height", "operator": "max", "value": 120, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "wm-tight-utility",
+      "category": "washing_machine",
+      "request": "Our utility room is tight. The washing machine can't be deeper than 45 cm.",
+      "requirements": [
+        {"field": "depth", "operator": "max", "value": 45, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "wm-fast-spin",
+      "category": "washing_machine",
+      "request": "I want clothes to come out nearly dry, so a spin of at least 1600 rpm.",
+      "requirements": [
+        {"field": "spin_speed", "operator": "min", "value": 1600, "unit": "rpm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "wm-under-counter",
+      "category": "washing_machine",
+      "request": "A washer for my flat that goes under the counter: 85 cm tall at most, with at least a 6 kg drum.",
+      "requirements": [
+        {"field": "height", "operator": "max", "value": 85, "unit": "cm"},
+        {"field": "capacity", "operator": "min", "value": 6, "unit": "kg"}
+      ],
+      "core": false
+    },
+    {
+      "id": "wm-duvets",
+      "category": "washing_machine",
+      "request": "Big enough to wash a double duvet at home: a drum of 10 kg or more.",
+      "requirements": [
+        {"field": "capacity", "operator": "min", "value": 10, "unit": "kg"}
+      ],
+      "core": false
+    },
+    {
+      "id": "wm-kitchen-gap",
+      "category": "washing_machine",
+      "request": "There's a 58 cm gap in my kitchen for the washing machine.",
+      "requirements": [
+        {"field": "width", "operator": "max", "value": 58, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "wm-family-not-deep",
+      "category": "washing_machine",
+      "request": "A family washing machine, 8 kg or more, that doesn't stick out past 60 cm deep.",
+      "requirements": [
+        {"field": "capacity", "operator": "min", "value": 8, "unit": "kg"},
+        {"field": "depth", "operator": "max", "value": 60, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "wm-fill-the-space",
+      "category": "washing_machine",
+      "request": "It has to fill an existing space properly: at least 60 cm wide and at least 85 cm tall.",
+      "requirements": [
+        {"field": "width", "operator": "min", "value": 60, "unit": "cm"},
+        {"field": "height", "operator": "min", "value": 85, "unit": "cm"}
+      ],
+      "core": false
+    },
+    {
+      "id": "wm-holiday-flat",
+      "category": "washing_machine",
+      "request": "Something compact for a holiday flat: no deeper than 55 cm, and a drum of 7 kg or less is fine.",
+      "requirements": [
+        {"field": "depth", "operator": "max", "value": 55, "unit": "cm"},
+        {"field": "capacity", "operator": "max", "value": 7, "unit": "kg"}
+      ],
+      "core": false
     }
   ]
 }

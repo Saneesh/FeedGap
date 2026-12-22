@@ -1,7 +1,9 @@
 """Missions: what a customer asks an AI shopper to find.
 
 The shopper sees only `request`, the customer's own words. `requirements` states the same request in
-structured form, for checking the shopper's pick now and for classifying losses in stage 5.
+structured form, for checking the shopper's pick and for classifying losses. The same missions are
+the retrieval evals' queries: `request` is the text searched for, and `requirements` decide which
+products are relevant.
 """
 
 import json
@@ -34,6 +36,9 @@ class Mission(BaseModel):
     category: str = Field(min_length=1)
     request: str = Field(min_length=1)
     requirements: tuple[Filter, ...] = Field(min_length=1)
+    # Core missions are the swarm's default set: few enough to run every persona on each within a
+    # free-tier day. The rest are there for retrieval evals and larger batches.
+    core: bool = False
 
 
 class _MissionsFile(BaseModel):

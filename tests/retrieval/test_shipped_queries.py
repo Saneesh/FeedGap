@@ -12,13 +12,23 @@ from feedgap.synth.generate import generate_catalog
 from feedgap.synth.write import DEFAULT_COUNT, DEFAULT_SEED
 
 
-def test_shipped_file_has_at_least_30_queries_with_eight_new_per_category() -> None:
+def test_shipped_file_has_30_queries_with_ten_per_category() -> None:
     queries = load_queries()
+
+    assert len(queries) == 30
+    assert Counter(query.category for query in queries.values()) == {
+        category: 10 for category in load_packs()
+    }
+
+
+def test_each_query_is_a_shipped_mission_with_the_same_text_and_requirements() -> None:
     missions = load_missions()
 
-    assert len(queries) >= 30
-    new = [query for query in queries.values() if query.id not in missions]
-    assert Counter(query.category for query in new) == {category: 8 for category in load_packs()}
+    for query in load_queries().values():
+        mission = missions[query.id]
+        assert mission.request == query.text
+        assert mission.category == query.category
+        assert mission.requirements == query.requirements
 
 
 def test_each_mission_is_a_query_with_its_request_as_text() -> None:

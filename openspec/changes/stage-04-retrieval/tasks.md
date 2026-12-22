@@ -19,7 +19,7 @@ chat model, or opens a network connection.
 
 ## 2. Keyword search
 
-- [ ] 2.1 First failing tests: the only listing whose description says `quiet` ranks first for `quiet dishwasher`; `setting` matches a listing with `settings`; equal BM25 scores are ordered by product ID; a category limits the results; with no category, every category is searched. Add the FTS5 table (`porter unicode61`) over title, bullets and description, and keyword search ranked by `bm25()`. Verify: the tests pass.
+- [x] 2.1 First failing tests: the only listing whose description says `quiet` ranks first for `quiet dishwasher`; `setting` matches a listing with `settings`; equal BM25 scores are ordered by product ID; a category limits the results; with no category, every category is searched. Add the FTS5 table (`porter unicode61`) over title, bullets and description, and keyword search ranked by `bm25()`. Verify: the tests pass.
 - [ ] 2.2 First failing tests: `"slim" AND (45cm)*` searches the words `slim`, `and` and `45cm` without an error; `?!` is rejected, saying the query has no words; a query word that no listing contains gives an empty ranking. Implement query splitting (`\w+`, each word quoted, joined with OR). Verify: the tests pass.
 
 ## 3. Optional embeddings

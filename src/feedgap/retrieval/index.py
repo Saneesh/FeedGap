@@ -8,6 +8,11 @@ Each attribute is stored once, already converted to its category pack's unit. A 
 scan rejects (empty, unusable unit, implausible) is stored as NULL. In SQL, a comparison with NULL
 is never true, so a rejected value can never meet a filter: the rule from stage 2, kept by the data
 itself.
+
+The listing text (title, bullet points, description) goes into an FTS5 table. FTS5 is SQLite's
+full-text search: it splits text into words, keeps an index of which listings contain each word, and
+ranks matches with BM25, a score that rewards listings containing more of the query's words, and
+rarer ones. It is part of the SQLite that ships with Python, so it needs no extra package.
 """
 
 import sqlite3
@@ -31,6 +36,17 @@ CREATE TABLE attribute_values (
     field      TEXT NOT NULL,
     value      REAL,  -- in the pack's unit; NULL when the gap scan rejects the attribute
     PRIMARY KEY (product_id, field)
+);
+-- UNINDEXED columns are stored but not searched. `porter unicode61` splits words on punctuation
+-- and ignores case (unicode61), then cuts words to their stems (porter), so "settings" matches
+-- "setting".
+CREATE VIRTUAL TABLE listing_text USING fts5(
+    product_id UNINDEXED,
+    category UNINDEXED,
+    title,
+    bullets,
+    description,
+    tokenize = 'porter unicode61'
 );
 """
 
@@ -59,6 +75,16 @@ class ProductIndex:
                 connection.execute(
                     "INSERT INTO products VALUES (?, ?, ?)",
                     (product.product_id, product.category, product.title),
+                )
+                connection.execute(
+                    "INSERT INTO listing_text VALUES (?, ?, ?, ?, ?)",
+                    (
+                        product.product_id,
+                        product.category,
+                        product.title,
+                        "\n".join(product.bullets),
+                        product.description,
+                    ),
                 )
                 pack = packs.get(product.category)
                 if pack is not None:
@@ -103,6 +129,26 @@ class ProductIndex:
         sql.append("ORDER BY product_id")
         rows = self.connection.execute(" ".join(sql), params).fetchall()
         return tuple(row[0] for row in rows)
+
+    def keyword_ids(self, query: str, category: str | None = None) -> tuple[str, ...]:
+        """The IDs of products whose listing text contains any word of `query`, best match first.
+
+        `bm25()` gives lower numbers to better matches, so results are sorted by it ascending, then
+        by product ID, so equal scores always come out in the same order.
+        """
+        sql = "SELECT product_id FROM listing_text WHERE listing_text MATCH ?"
+        params: list[object] = [_match_expression(query)]
+        if category is not None:
+            sql += " AND category = ?"
+            params.append(category)
+        sql += " ORDER BY bm25(listing_text), product_id"
+        rows = self.connection.execute(sql, params).fetchall()
+        return tuple(row[0] for row in rows)
+
+
+def _match_expression(query: str) -> str:
+    """The FTS5 query for `query`: any of its words."""
+    return " OR ".join(query.split())
 
 
 def _attribute_rows(product: Product, pack: CategoryPack) -> list[tuple[str, str, float | None]]:

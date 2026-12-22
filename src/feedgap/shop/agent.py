@@ -168,6 +168,7 @@ def run_shopper(
     gateway: Gateway | None = None,
     batch_id: str | None = None,
     repeat: int | None = None,
+    raise_on: tuple[type[Exception], ...] = (),
 ) -> RunRecord:
     """Run one shopper on `mission` and return the record of the run.
 
@@ -180,8 +181,10 @@ def run_shopper(
     is keyword only. `persona`, a shopping style, is added to the system message after the
     prompt; nothing else about the run changes. Every model call goes through `gateway`; by default
     a plain one that adds nothing. A swarm run passes its `batch_id` and `repeat` number; the
-    repeat is part of the cache key, so each repeat makes its own calls. (The `*` in the signature
-    makes every parameter after it keyword-only.)
+    repeat is part of the cache key, so each repeat makes its own calls. A model-call error of a
+    type in `raise_on` is raised instead of ending the run `error`: the swarm stops on a daily rate
+    limit and runs the cell again later. (The `*` in the signature makes every parameter after it
+    keyword-only.)
     """
     # A random UUID: unique without any coordination, so records from many runs never collide.
     run_id = str(uuid.uuid4())
@@ -247,6 +250,8 @@ def run_shopper(
                 except Exception as exc:
                     error = f"{type(exc).__name__}: {exc}"
                     call_telemetry.failed(error)
+                    if isinstance(exc, raise_on):
+                        raise
                     break
                 reply = result.reply
                 step = _step(result, step_start, timer() - before)

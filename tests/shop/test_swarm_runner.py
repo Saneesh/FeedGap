@@ -4,11 +4,13 @@ import threading
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from scripted_model import ScriptedChatModel, tool_reply
 from test_agent_run import MISSION, MODEL, PICK, PROMPT, fake_clock, fake_timer
 from test_run_cost import PRICES
 
 from feedgap.gateway.gateway import Gateway
+from feedgap.gateway.retry import RateLimited
 from feedgap.pricing.cost import total_cost
 from feedgap.runs.store import BatchRecord, BatchStatus, RunStore
 from feedgap.shop.agent import RunRecord, run_shopper, utc_now
@@ -241,3 +243,77 @@ def test_a_batch_without_caps_runs_every_cell(view: FeedView, tmp_path: Path) ->
 
     assert result.status is BatchStatus.DONE
     assert len(result.runs) == 4
+
+
+def stopping_cell(view: FeedView, stop_at: int, error: BaseException) -> RunCell:
+    """Cells pick at once, except cell `stop_at` (by repeat), which raises `error`."""
+    run = picking_cell(view, Gateway())
+
+    def run_cell(cell: Cell) -> RunRecord:
+        if cell.repeat == stop_at:
+            raise error
+        return run(cell)
+
+    return run_cell
+
+
+def test_a_daily_rate_limit_ends_the_batch_rate_limited_keeping_the_finished_runs(
+    view: FeedView, tmp_path: Path
+) -> None:
+    store = open_store(tmp_path)
+    limited = RateLimited(3600, "RateLimitError: Too many requests")
+
+    result = run_batch(
+        cells(6),
+        stopping_cell(view, 5, limited),
+        batch=batch(),
+        store=store,
+        workers=1,
+        progress=lambda line: None,
+    )
+
+    assert result.status is BatchStatus.RATE_LIMITED
+    assert result.retry_after_seconds == 3600
+    # Cells 1 to 4 finished; cell 5's run failed and isn't saved, so resume runs it again.
+    assert sorted(run.repeat for run in store.batch_runs(BATCH_ID) if run.repeat) == [1, 2, 3, 4]
+    assert store.load_batch(BATCH_ID).status is BatchStatus.RATE_LIMITED
+
+
+def test_an_interrupt_stops_the_batch_after_the_running_cells_finish(
+    view: FeedView, tmp_path: Path
+) -> None:
+    store = open_store(tmp_path)
+    both_started = threading.Barrier(2, timeout=5)
+    run = picking_cell(view, Gateway())
+
+    def run_cell(cell: Cell) -> RunRecord:
+        if cell.repeat <= 2:
+            both_started.wait()
+        if cell.repeat == 1:
+            raise KeyboardInterrupt
+        return run(cell)
+
+    result = run_batch(
+        cells(4),
+        run_cell,
+        batch=batch(),
+        store=store,
+        workers=2,
+        progress=lambda line: None,
+    )
+
+    assert result.status is BatchStatus.STOPPED
+    # Cell 2 was running when the interrupt came: it finishes and is saved. Cells 3 and 4 never
+    # start.
+    assert [run.repeat for run in store.batch_runs(BATCH_ID)] == [2]
+    assert store.load_batch(BATCH_ID).status is BatchStatus.STOPPED
+
+
+def test_a_swarm_run_lets_a_daily_rate_limit_through_instead_of_ending_in_error(
+    view: FeedView,
+) -> None:
+    limited = RateLimited(3600, "RateLimitError: Too many requests")
+    model = ScriptedChatModel(replies=[limited])
+
+    with pytest.raises(RateLimited):
+        run_shopper(model, MODEL, PROMPT, MISSION, view, raise_on=(RateLimited,))

@@ -4,7 +4,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+from groq import RateLimitError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from scripted_model import ScriptedChatModel, tool_reply
@@ -127,3 +129,35 @@ def _batches() -> list[Any]:
     with store.connect() as connection:
         ids = [row[0] for row in connection.execute("SELECT batch_id FROM batches")]
     return [store.load_batch(batch_id) for batch_id in ids]
+
+
+def daily_limit() -> RateLimitError:
+    """A 429 whose `retry-after` asks for an hour: longer than the gateway waits."""
+    request = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    response = httpx.Response(429, request=request, headers={"retry-after": "3600"})
+    return RateLimitError("Rate limit reached for tokens per day", response=response, body=None)
+
+
+def test_a_daily_limit_on_the_fifth_call_ends_the_batch_and_says_how_to_resume(
+    monkeypatch: pytest.MonkeyPatch, feed: Path
+) -> None:
+    price_test_model(monkeypatch)
+    calls = iter(range(1, 100))
+
+    def replies() -> list[AIMessage | Exception]:
+        # One call per cell: the fifth cell's call hits the daily limit.
+        if next(calls) == 5:
+            return [daily_limit()]
+        return [tool_reply(PICK, input_tokens=1000, output_tokens=100)]
+
+    model_per_cell(monkeypatch, replies)
+    six_cells = ["--missions", MISSION, "--repeats", "2", "--workers", "1"]
+
+    result = runner.invoke(cli.app, ["swarm", "--feed", str(feed), *six_cells])
+
+    assert result.exit_code == 0, result.output
+    [batch] = _batches()
+    assert batch.status is BatchStatus.RATE_LIMITED
+    assert len(RunStore.open(STORE).batch_runs(batch.batch_id)) == 4
+    assert "3600 seconds" in result.stdout
+    assert f"feedgap swarm resume {batch.batch_id}" in result.stdout

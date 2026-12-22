@@ -13,6 +13,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from decimal import Decimal
 
+from feedgap.gateway.retry import RateLimited
 from feedgap.pricing.cost import decimal_text, total_cost
 from feedgap.runs.store import BatchRecord, BatchStatus, RunStore
 from feedgap.shop.agent import RunRecord
@@ -24,11 +25,15 @@ RunCell = Callable[[Cell], RunRecord]
 
 @dataclass(frozen=True)
 class BatchResult:
-    """How a batch ended, the runs it saved in this call, and the batch's whole cost."""
+    """How a batch ended, the runs it saved in this call, and the batch's whole cost.
+
+    `retry_after_seconds` is the wait the provider asked for, when a rate limit stopped the batch.
+    """
 
     status: BatchStatus
     runs: tuple[RunRecord, ...]
     cost: Decimal
+    retry_after_seconds: float | None = None
 
 
 def run_batch(
@@ -53,38 +58,61 @@ def run_batch(
     worker busy. When a cell can't start, the scheduler waits for a running cell to finish and
     checks again; with no cell running, the batch ends `budget`. Without caps (an unpriced model
     run with `--allow-unpriced`) every cell runs.
+
+    Two things stop the batch early. A run raising `RateLimited` (the provider asks for a longer
+    wait than the gateway makes, as at a daily limit) ends it `rate_limited`; an interrupt
+    (Ctrl-C) ends it `stopped`. Either way no new cell starts, the running cells finish and are
+    saved, and the cell that failed is not saved, so `feedgap swarm resume` runs it again.
     """
     pending = list(cells)
     running: dict[Future[RunRecord], Cell] = {}
     saved: list[RunRecord] = []
     cost = batch.cost
     status = BatchStatus.DONE
+    retry_after: float | None = None
     # `with` waits for every thread to finish before the block ends, whatever happens inside.
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="swarm") as pool:
         while pending or running:
             while (
-                pending
+                status is BatchStatus.DONE
+                and pending
                 and len(running) < workers
                 and _fits(cost, len(running), run_cap=run_cap, batch_cap=batch_cap)
             ):
                 cell = pending.pop(0)
                 running[pool.submit(run_cell, cell)] = cell
             if not running:
-                # Cells are left, but not even one fits with nothing else running.
-                status = BatchStatus.BUDGET
+                if status is BatchStatus.DONE and pending:
+                    # Cells are left, but not even one fits with nothing else running.
+                    status = BatchStatus.BUDGET
                 break
-            # Wait until at least one running cell finishes; `done` is the set that has.
-            done, _ = wait(running, return_when=FIRST_COMPLETED)
+            try:
+                # Wait until at least one running cell finishes; `done` is the set that has.
+                done, _ = wait(running, return_when=FIRST_COMPLETED)
+            except KeyboardInterrupt:
+                # Ctrl-C reaches the main thread here. Stop starting cells; the loop goes on
+                # waiting for the running ones.
+                status = BatchStatus.STOPPED
+                continue
             for future in done:
                 cell = running.pop(future)
-                record = future.result()
+                try:
+                    record = future.result()
+                # `future.result()` raises what the cell raised. The cell isn't saved.
+                except RateLimited as error:
+                    status = BatchStatus.RATE_LIMITED
+                    retry_after = error.retry_after_seconds
+                    continue
+                except KeyboardInterrupt:
+                    status = BatchStatus.STOPPED
+                    continue
                 store.save(record)
                 saved.append(record)
                 cost += _run_cost(record)
                 store.update_batch(batch.batch_id, BatchStatus.RUNNING, cost)
                 progress(_progress_line(len(saved), len(cells), cell, record))
     store.update_batch(batch.batch_id, status, cost)
-    return BatchResult(status=status, runs=tuple(saved), cost=cost)
+    return BatchResult(status=status, runs=tuple(saved), cost=cost, retry_after_seconds=retry_after)
 
 
 def _fits(

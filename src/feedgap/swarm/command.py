@@ -21,6 +21,7 @@ from feedgap.config.settings import Settings, load_settings
 from feedgap.feed.jsonl import FeedError, import_feed
 from feedgap.gateway.build import build_gateway
 from feedgap.gateway.gateway import Gateway
+from feedgap.gateway.retry import RateLimited
 from feedgap.gateway.settings import GatewaySettings, load_gateway_settings
 from feedgap.models.clients import chat_model_for
 from feedgap.packs.pack import CategoryPack, load_packs
@@ -150,6 +151,7 @@ def swarm(
     typer.echo(f"Caps:  {_caps_text(batch)}")
     result = _run(setup, batch, cells, run_store, workers=workers, max_steps=max_steps)
     typer.echo(f"Batch {batch.batch_id}: {result.status.value}, {len(result.runs)} runs saved")
+    typer.echo("\n".join(_stop_lines(batch.batch_id, result)))
 
 
 def _run(
@@ -219,6 +221,8 @@ def _cell_runner(
             gateway=gateway,
             batch_id=batch_id,
             repeat=cell.repeat,
+            # A daily limit stops the batch instead of ending this run `error`.
+            raise_on=(RateLimited,),
         )
 
     return run_cell
@@ -270,6 +274,22 @@ def _prepare(
         prices=prices,
         price=prices.price_for(model_ref.provider, model_ref.model_id),
     )
+
+
+def _stop_lines(batch_id: str, result: BatchResult) -> list[str]:
+    """Why the batch stopped early and how to finish it; nothing for a finished batch."""
+    resume = f"Finish it later with: feedgap swarm resume {batch_id}"
+    if result.status is BatchStatus.RATE_LIMITED:
+        wait = result.retry_after_seconds or 0
+        return [f"The provider asks to wait {wait:g} seconds (a daily limit?).", resume]
+    if result.status is BatchStatus.STOPPED:
+        return ["Stopped: the running cells finished and were saved.", resume]
+    if result.status is BatchStatus.BUDGET:
+        return [
+            "The batch cap was reached. Raise FEEDGAP_BATCH_BUDGET to run the rest.",
+            resume,
+        ]
+    return []
 
 
 def _caps_text(batch: BatchRecord) -> str:

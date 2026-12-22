@@ -19,7 +19,10 @@ from typing import Protocol
 from langchain_core.messages import AIMessage, BaseMessage
 
 from feedgap.config.model_ref import ModelRef
+from feedgap.gateway.estimate import estimated_input_tokens
+from feedgap.gateway.rate_limit import RateLimiter
 from feedgap.gateway.retry import RetryPolicy, call_with_retries
+from feedgap.models.clients import MAX_OUTPUT_TOKENS
 from feedgap.pricing.cost import call_cost
 from feedgap.pricing.prices import ModelPrice
 from feedgap.shop.run_context import RunContext
@@ -40,12 +43,14 @@ class CallContext:
     """Who is calling: the run and its context, plus the model and its tools.
 
     The model and the tools' fingerprint are part of what makes two calls the same call, for the
-    cache; the rest labels the call in logs and spans.
+    cache; `tools_chars`, the length of the tool schemas, goes into the call's token estimate. The
+    rest labels the call in logs and spans.
     """
 
     run_id: str
     model: ModelRef
     tools_fingerprint: str
+    tools_chars: int
     run: RunContext
 
 
@@ -95,17 +100,23 @@ def token_counts(reply: AIMessage) -> TokenCounts:
 class Gateway:
     """The one point every model call goes through. Shared by every run in the process.
 
-    `sleep` and `random` are passed in so that tests never wait and their jitter is fixed.
+    Each part is optional: without `limiter` there is no rate limit. `max_output_tokens` is the
+    client's cap on a reply, the most output a call can use. `sleep` and `random` are passed in so
+    that tests never wait and their jitter is fixed.
     """
 
     def __init__(
         self,
         *,
         retry: RetryPolicy | None = None,
+        limiter: RateLimiter | None = None,
+        max_output_tokens: int = MAX_OUTPUT_TOKENS,
         sleep: Callable[[float], None] = time.sleep,
         random: Callable[[], float] = random_module.random,
     ) -> None:
         self._retry = retry or RetryPolicy()
+        self._limiter = limiter
+        self._max_output_tokens = max_output_tokens
         self._sleep = sleep
         self._random = random
 
@@ -121,12 +132,30 @@ class Gateway:
         `price` is the model's price, or None when it is unpriced. An error the call can't get past
         is raised to the caller, which ends the run.
         """
-        # A lambda wraps the call so the retry loop can make it again with the same messages.
+        estimate = (
+            estimated_input_tokens(messages, tools_chars=context.tools_chars)
+            + self._max_output_tokens
+        )
+        waits: list[float] = []
+
+        def attempt() -> AIMessage:
+            """One try: wait for room in the rate limit, then send. Retries repeat this."""
+            ticket = self._limiter.acquire(estimate) if self._limiter else None
+            if ticket is not None:
+                waits.append(ticket.wait_seconds)
+            try:
+                reply = model.invoke(list(messages))
+            except Exception:
+                # A failed try still counts as a request, but its tokens weren't used.
+                if self._limiter and ticket:
+                    self._limiter.settle(ticket, 0)
+                raise
+            if self._limiter and ticket:
+                self._limiter.settle(ticket, _reported_total(token_counts(reply)))
+            return reply
+
         reply, attempts = call_with_retries(
-            lambda: model.invoke(list(messages)),
-            self._retry,
-            sleep=self._sleep,
-            random=self._random,
+            attempt, self._retry, sleep=self._sleep, random=self._random
         )
         tokens = token_counts(reply)
         return CallResult(
@@ -139,6 +168,13 @@ class Gateway:
                 cache_read_tokens=tokens.cache_read,
             ),
             attempts=attempts,
-            rate_limit_wait_seconds=0.0,
+            rate_limit_wait_seconds=sum(waits),
             cached=False,
         )
+
+
+def _reported_total(tokens: TokenCounts) -> int | None:
+    """Input plus output tokens, as rate limits count them; None when either is unreported."""
+    if tokens.input is None or tokens.output is None:
+        return None
+    return tokens.input + tokens.output

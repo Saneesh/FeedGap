@@ -47,6 +47,7 @@ def context(run_id: str = "run-1", repeat: int | None = None) -> CallContext:
         run_id=run_id,
         model=MODEL,
         tools_fingerprint="t" * 64,
+        tools_chars=0,
         run=RunContext(
             runner="agent", persona_id=None, batch_id=None, repeat=repeat, merchant_id="demo"
         ),

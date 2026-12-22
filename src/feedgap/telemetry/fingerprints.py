@@ -20,10 +20,19 @@ def prompt_fingerprint(text: str) -> str:
 
 def tools_fingerprint(tools: Sequence[BaseTool]) -> str:
     """The SHA-256 of the tools' JSON schemas, in the form and order the model receives them."""
+    return _sha256(_tool_schemas_text(tools))
+
+
+def tools_chars(tools: Sequence[BaseTool]) -> int:
+    """The length of the tools' JSON schemas: part of every call's input, for its token estimate."""
+    return len(_tool_schemas_text(tools))
+
+
+def _tool_schemas_text(tools: Sequence[BaseTool]) -> str:
     # `convert_to_openai_tool` is what the chat model's `bind_tools` sends for each tool: name,
     # description and argument schema. `sort_keys` makes the JSON text the same on every run.
     schemas = [convert_to_openai_tool(tool) for tool in tools]
-    return _sha256(json.dumps(schemas, sort_keys=True, ensure_ascii=False))
+    return json.dumps(schemas, sort_keys=True, ensure_ascii=False)
 
 
 def _sha256(text: str) -> str:

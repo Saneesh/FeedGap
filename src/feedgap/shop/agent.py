@@ -38,7 +38,7 @@ from feedgap.shop.run_context import RunContext
 from feedgap.shop.run_telemetry import ModelCallTelemetry, NoTelemetry, Telemetry
 from feedgap.shop.view import FeedView
 from feedgap.telemetry.code_version import code_version as current_code_version
-from feedgap.telemetry.fingerprints import prompt_fingerprint, tools_fingerprint
+from feedgap.telemetry.fingerprints import prompt_fingerprint, tools_chars, tools_fingerprint
 
 DEFAULT_MAX_STEPS = 8
 
@@ -205,6 +205,7 @@ def run_shopper(
         run_id=run_id,
         model=model_ref,
         tools_fingerprint=tools_fingerprint(tool_list),
+        tools_chars=tools_chars(tool_list),
         run=context,
     )
     model_gateway = gateway or Gateway()

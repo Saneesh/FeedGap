@@ -2,11 +2,14 @@
 
 from decimal import Decimal
 
+import pytest
+from fake_clock import FakeClock
 from fake_model import PRICE, FakeModel, context, reply
 from langchain_core.messages import HumanMessage
 from test_retry import rate_limit
 
 from feedgap.gateway.gateway import Gateway
+from feedgap.gateway.rate_limit import RateLimiter
 from feedgap.gateway.retry import RetryPolicy
 from feedgap.pricing.cost import call_cost
 
@@ -43,3 +46,47 @@ def test_a_retried_call_records_its_attempts() -> None:
     assert result.attempts == 2
     assert sleeps == [1.0]
     assert len(model.received) == 2
+
+
+def test_a_call_over_the_rate_limit_records_its_wait() -> None:
+    clock = FakeClock()
+    limiter = RateLimiter(rpm=1, tpm=1_000_000, clock=clock, sleep=clock.sleep)
+    gateway = Gateway(limiter=limiter)
+    model = FakeModel([reply(), reply()])
+
+    first = gateway.call(model, [HumanMessage("a")], context(), PRICE)
+    second = gateway.call(model, [HumanMessage("b")], context(), PRICE)
+
+    assert first.rate_limit_wait_seconds == 0
+    assert second.rate_limit_wait_seconds == pytest.approx(60)
+
+
+def test_each_attempt_counts_as_a_request_against_the_limit() -> None:
+    clock = FakeClock()
+    limiter = RateLimiter(rpm=1, tpm=1_000_000, clock=clock, sleep=clock.sleep)
+    gateway = Gateway(
+        limiter=limiter,
+        retry=RetryPolicy(retries=1, max_wait_seconds=60),
+        sleep=clock.sleep,
+        random=lambda: 0,
+    )
+
+    result = gateway.call(FakeModel([rate_limit(), reply()]), [HumanMessage("a")], context(), PRICE)
+
+    # The retry backed off 1 s, then waited out the rest of the minute for the limit.
+    assert result.attempts == 2
+    assert result.rate_limit_wait_seconds == pytest.approx(59)
+
+
+def test_the_reported_tokens_replace_the_estimate_in_the_window() -> None:
+    clock = FakeClock()
+    limiter = RateLimiter(rpm=100, tpm=2000, clock=clock, sleep=clock.sleep)
+    gateway = Gateway(limiter=limiter)
+    model = FakeModel([reply(input_tokens=100, output_tokens=10), reply()])
+
+    gateway.call(model, [HumanMessage("a")], context(), PRICE)
+    # Each call is estimated at over 1024 tokens (its output cap), so two estimates don't fit in
+    # 2000. The first used only 110, so the second fits at once.
+    second = gateway.call(model, [HumanMessage("b")], context(), PRICE)
+
+    assert second.rate_limit_wait_seconds == 0

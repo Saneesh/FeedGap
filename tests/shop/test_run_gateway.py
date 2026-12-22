@@ -11,6 +11,7 @@ from test_agent_run import MISSION, MODEL, PICK, PROMPT, READ, SEARCH, fake_cloc
 from test_run_cost import PRICES
 
 from feedgap.gateway.gateway import CallContext, CallResult, ChatCall, Gateway
+from feedgap.gateway.rate_limit import RateLimiter
 from feedgap.gateway.retry import RetryPolicy
 from feedgap.pricing.prices import ModelPrice
 from feedgap.shop.agent import Outcome, run_shopper
@@ -103,3 +104,26 @@ def test_a_server_error_past_the_retry_limit_ends_the_run_naming_the_attempts(
     assert record.error is not None
     assert "3 attempts" in record.error
     assert "InternalServerError" in record.error
+
+
+def test_a_wait_for_the_rate_limit_is_recorded_on_its_step(view: FeedView) -> None:
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    limiter = RateLimiter(rpm=2, tpm=1_000_000, clock=lambda: now[0], sleep=sleep)
+    model = ScriptedChatModel(replies=[tool_reply(SEARCH), tool_reply(READ), tool_reply(PICK)])
+
+    record = run_shopper(
+        model,
+        MODEL,
+        PROMPT,
+        MISSION,
+        view,
+        clock=fake_clock(),
+        timer=fake_timer(),
+        gateway=Gateway(limiter=limiter),
+    )
+
+    assert [step.rate_limit_wait_seconds for step in record.steps] == [0, 0, 60]

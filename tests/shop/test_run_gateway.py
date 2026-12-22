@@ -10,6 +10,7 @@ from scripted_model import ScriptedChatModel, tool_reply
 from test_agent_run import MISSION, MODEL, PICK, PROMPT, READ, SEARCH, fake_clock, fake_timer
 from test_run_cost import PRICES
 
+from feedgap.gateway.budget import RunBudget
 from feedgap.gateway.context import CallContext
 from feedgap.gateway.gateway import CallResult, ChatCall, Gateway
 from feedgap.gateway.rate_limit import RateLimiter
@@ -128,3 +129,30 @@ def test_a_wait_for_the_rate_limit_is_recorded_on_its_step(view: FeedView) -> No
     )
 
     assert [step.rate_limit_wait_seconds for step in record.steps] == [0, 0, 60]
+
+
+def test_a_run_stopped_by_its_cap_ends_budget_keeping_its_steps(view: FeedView) -> None:
+    price = ModelPrice(input=Decimal("0.50"), output=Decimal("2.00"))
+    prices = PRICES.model_copy(update={"models": {"groq:test-model": price}})
+    gateway = Gateway(budget=RunBudget(Decimal("0.001")), max_output_tokens=100)
+    model = ScriptedChatModel(
+        replies=[tool_reply(SEARCH, input_tokens=1000, output_tokens=150), tool_reply(READ)]
+    )
+
+    record = run_shopper(
+        model,
+        MODEL,
+        PROMPT,
+        MISSION,
+        view,
+        prices=prices,
+        clock=fake_clock(),
+        timer=fake_timer(),
+        gateway=gateway,
+    )
+
+    assert record.outcome is Outcome.BUDGET
+    assert len(record.steps) == 1
+    assert len(model.received) == 1
+    assert record.error is not None
+    assert "budget" in record.error

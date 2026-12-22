@@ -26,6 +26,7 @@ from langchain_core.messages.tool import ToolCall
 from langchain_core.tools import BaseTool
 
 from feedgap.config.model_ref import ModelRef
+from feedgap.gateway.budget import BudgetReached
 from feedgap.gateway.context import CallContext
 from feedgap.gateway.gateway import CallResult, Gateway
 from feedgap.pricing.prices import PriceFile
@@ -194,6 +195,8 @@ def run_shopper(
     steps: list[Step] = []
     pick: Pick | None = None
     error: str | None = None
+    # Set when the gateway refuses a call at the run's budget cap.
+    budget_stop: str | None = None
     context = RunContext(
         runner="agent",
         persona_id=persona.id if persona else None,
@@ -216,9 +219,18 @@ def run_shopper(
             step_start = clock()
             before = timer()
             # A tuple is a snapshot: `messages` grows later, but the telemetry sees this call's.
+            try:
+                # Checked before the model-call span opens: a call that isn't made has no span.
+                model_gateway.check_budget(messages, call_context, price)
+            except BudgetReached as exc:
+                budget_stop = str(exc)
+                break
             with run_telemetry.model_call(step_number, tuple(messages)) as call_telemetry:
                 try:
                     result = model_gateway.call(bound, messages, call_context, price)
+                except BudgetReached as exc:
+                    budget_stop = str(exc)
+                    break
                 # The gateway has already retried what can be retried. Any failure left ends the
                 # run cleanly, keeping its steps, rather than losing them in a crash.
                 except Exception as exc:
@@ -251,9 +263,9 @@ def run_shopper(
             code_version=code_version(),
             price_version=prices.version if prices else None,
             started_at=started_at,
-            outcome=Outcome.ERROR if error else _outcome(pick),
+            outcome=_final_outcome(pick, error=error, budget_stop=budget_stop),
             pick=pick,
-            error=error,
+            error=error or budget_stop,
             steps=tuple(steps),
             runner=context.runner,
             persona_id=context.persona_id,
@@ -276,6 +288,15 @@ def system_text(prompt: Prompt, persona: Prompt | None) -> str:
     if persona is None:
         return prompt.text
     return f"{prompt.text}\n\n{PERSONA_HEADING}\n\n{persona.text}"
+
+
+def _final_outcome(pick: Pick | None, *, error: str | None, budget_stop: str | None) -> Outcome:
+    """How the run ended: an error or a budget stop first, else what the shopper did."""
+    if error:
+        return Outcome.ERROR
+    if budget_stop:
+        return Outcome.BUDGET
+    return _outcome(pick)
 
 
 def _outcome(pick: Pick | None) -> Outcome:

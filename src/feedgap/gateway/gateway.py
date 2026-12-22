@@ -18,6 +18,7 @@ from typing import Protocol
 
 from langchain_core.messages import AIMessage, BaseMessage
 
+from feedgap.gateway.budget import RunBudget, most_call_cost
 from feedgap.gateway.cache import ResponseCache, cache_key
 from feedgap.gateway.context import CallContext
 from feedgap.gateway.estimate import estimated_input_tokens
@@ -85,8 +86,8 @@ class Gateway:
     """The one point every model call goes through. Shared by every run in the process.
 
     Each part is optional: without `limiter` there is no rate limit, and without `cache` every call
-    goes to the provider. `max_output_tokens` is the
-    client's cap on a reply, the most output a call can use. `sleep` and `random` are passed in so
+    goes to the provider, and without `budget` no run is capped. `max_output_tokens` is the client's
+    cap on a reply, the most output a call can use. `sleep` and `random` are passed in so
     that tests never wait and their jitter is fixed.
     """
 
@@ -96,6 +97,7 @@ class Gateway:
         retry: RetryPolicy | None = None,
         limiter: RateLimiter | None = None,
         cache: ResponseCache | None = None,
+        budget: RunBudget | None = None,
         max_output_tokens: int = MAX_OUTPUT_TOKENS,
         sleep: Callable[[float], None] = time.sleep,
         random: Callable[[], float] = random_module.random,
@@ -103,11 +105,30 @@ class Gateway:
         self._retry = retry or RetryPolicy()
         self._limiter = limiter
         self._cache = cache
+        self._budget = budget
         self._max_output_tokens = max_output_tokens
         # The settings every client is built with; part of what makes a call the same call.
         self._call_settings = {"temperature": TEMPERATURE, "max_tokens": max_output_tokens}
         self._sleep = sleep
         self._random = random
+
+    def check_budget(
+        self, messages: Sequence[BaseMessage], context: CallContext, price: ModelPrice | None
+    ) -> None:
+        """Raise `BudgetReached` if this call could take the run past its cap.
+
+        `call` checks too; a run calls this first so that a refused call opens no model-call span.
+        An unpriced model has no cap: its cost can't be known.
+        """
+        if self._budget is None or price is None:
+            return
+        most = most_call_cost(
+            messages,
+            tools_chars=context.tools_chars,
+            max_output_tokens=self._max_output_tokens,
+            price=price,
+        )
+        self._budget.check(context.run_id, most)
 
     def call(
         self,
@@ -119,13 +140,15 @@ class Gateway:
         """Send `messages` to `model` and return the reply with its cost and how it was got.
 
         `price` is the model's price, or None when it is unpriced. An error the call can't get past
-        is raised to the caller, which ends the run.
+        is raised to the caller, which ends the run; so is `BudgetReached`, before any call.
         """
         key = cache_key(messages, context, self._call_settings) if self._cache else None
         if self._cache and key:
             cached = self._cache.get(key)
             if cached is not None:
                 return _from_cache(cached)
+        # A cached reply costs nothing, so only a call that will reach the provider is checked.
+        self.check_budget(messages, context, price)
         estimate = (
             estimated_input_tokens(messages, tools_chars=context.tools_chars)
             + self._max_output_tokens
@@ -154,15 +177,18 @@ class Gateway:
         if self._cache and key:
             self._cache.put(key, reply)
         tokens = token_counts(reply)
+        cost = call_cost(
+            price,
+            input_tokens=tokens.input,
+            output_tokens=tokens.output,
+            cache_read_tokens=tokens.cache_read,
+        )
+        if self._budget and cost is not None:
+            self._budget.add(context.run_id, cost)
         return CallResult(
             reply=reply,
             tokens=tokens,
-            cost=call_cost(
-                price,
-                input_tokens=tokens.input,
-                output_tokens=tokens.output,
-                cache_read_tokens=tokens.cache_read,
-            ),
+            cost=cost,
             attempts=attempts,
             rate_limit_wait_seconds=sum(waits),
             cached=False,

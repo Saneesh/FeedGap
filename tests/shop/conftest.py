@@ -73,10 +73,16 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Run in an empty folder with tracing off.
 
     The default run store and log file then land in the test's own folder, never in the
-    repository's `data/runs/`, and no `.env` file is read.
+    repository's `data/runs/`, and no `.env` file is read. The response cache lands there too.
+
+    The rate limits are set far above what a test uses: scripted replies often report no tokens,
+    so each call's estimate stays in the window, and the free-tier limit would make the command
+    really wait. The limiter's own tests use a fake clock instead.
     """
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("FEEDGAP_TRACING", "off")
+    monkeypatch.setenv("FEEDGAP_RATE_RPM", "100000")
+    monkeypatch.setenv("FEEDGAP_RATE_TPM", "100000000")
 
 
 @pytest.fixture

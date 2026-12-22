@@ -10,6 +10,8 @@ from feedgap.config.errors import ConfigError
 from feedgap.config.roles import Role
 from feedgap.config.settings import Settings, load_settings
 from feedgap.feed.jsonl import FeedError, import_feed
+from feedgap.gateway.build import build_gateway
+from feedgap.gateway.settings import load_gateway_settings
 from feedgap.models.clients import chat_model_for
 from feedgap.packs.pack import load_packs
 from feedgap.personas.loader import PersonaError, load_persona
@@ -37,6 +39,7 @@ from feedgap.shop.agent import (
 )
 from feedgap.shop.missions import MissionError, load_missions
 from feedgap.shop.report import (
+    budget_description,
     run_cost_lines,
     run_header,
     run_report,
@@ -165,6 +168,7 @@ def shop(
         view = FeedView.of(products, packs)
         settings = load_settings()
         telemetry_settings = load_telemetry_settings()
+        gateway_settings = load_gateway_settings()
         prompt = load_prompt(prompt_id)
         persona = load_persona(persona_id) if persona_id is not None else None
         retrieval_settings = load_retrieval_settings()
@@ -179,7 +183,11 @@ def shop(
         _fail("\n".join(["Configuration problems:", *(f"  - {p}" for p in error.problems)]))
     model_ref = settings.models[Role.PERSONA]
     search = search_description(embedder, reranker)
-    header = run_header(mission, model_ref, prompt.id, max_steps, search, persona_id)
+    prices = load_shipped_prices()
+    budget = budget_description(
+        gateway_settings.run_budget, prices.price_for(model_ref.provider, model_ref.model_id)
+    )
+    header = run_header(mission, model_ref, prompt.id, max_steps, search, persona_id, budget)
     typer.echo("\n".join(header))
     tracing = setup_tracing(telemetry_settings)
     try:
@@ -191,11 +199,12 @@ def shop(
                 mission,
                 view,
                 max_steps=max_steps,
-                prices=load_shipped_prices(),
+                prices=prices,
                 telemetry=tracing.telemetry,
                 embedder=embedder,
                 reranker=reranker,
                 persona=persona,
+                gateway=build_gateway(gateway_settings),
             )
     finally:
         # Send the spans still queued, waiting at most a few seconds, even if the run raised.
@@ -204,7 +213,8 @@ def shop(
     typer.echo("\n".join(run_report(record) + run_cost_lines(record)))
     if not saved:
         raise typer.Exit(code=1)
-    # A shopper that finds nothing still answered; only a failed model call is a failed command.
+    # A shopper that finds nothing, or stops at its budget, still answered; only a failed model call
+    # is a failed command.
     if record.outcome is Outcome.ERROR:
         raise typer.Exit(code=1)
 

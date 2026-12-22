@@ -4,6 +4,7 @@
 its client, for this test only, so no test reaches Groq.
 """
 
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from feedgap.catalog.product import Product
 from feedgap.config.roles import Role
 from feedgap.config.settings import Settings
 from feedgap.feed.jsonl import export_feed
+from feedgap.pricing.prices import ModelPrice, load_shipped_prices
 
 runner = CliRunner()
 
@@ -192,3 +194,66 @@ def test_a_feed_with_two_merchants_fails_before_any_model_is_built(
     assert result.exit_code != 0
     assert "acme" in result.output
     assert "demo" in result.output
+
+
+def price_test_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give `groq:test-model` a price, so the run budget applies to it."""
+    shipped = load_shipped_prices()
+    price = ModelPrice(input=Decimal("0.50"), output=Decimal("2.00"))
+    priced = shipped.model_copy(update={"models": {**shipped.models, "groq:test-model": price}})
+    monkeypatch.setattr(cli, "load_shipped_prices", lambda: priced)
+
+
+@pytest.mark.usefixtures("configured")
+def test_an_unpriced_model_runs_uncapped_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, feed: Path
+) -> None:
+    use_model(monkeypatch, ScriptedChatModel(replies=[tool_reply(PICK)]))
+
+    result = runner.invoke(cli.app, ["shop", MISSION, "--feed", str(feed)])
+
+    assert result.exit_code == 0, result.output
+    assert "Budget:   cost unknown, uncapped" in result.stdout
+
+
+@pytest.mark.usefixtures("configured")
+def test_a_priced_model_shows_its_run_cap(monkeypatch: pytest.MonkeyPatch, feed: Path) -> None:
+    price_test_model(monkeypatch)
+    use_model(monkeypatch, ScriptedChatModel(replies=[tool_reply(PICK)]))
+
+    result = runner.invoke(cli.app, ["shop", MISSION, "--feed", str(feed)])
+
+    assert result.exit_code == 0, result.output
+    assert "Budget:   $0.02 per run" in result.stdout
+
+
+@pytest.mark.usefixtures("configured")
+def test_a_run_stopped_at_its_budget_exits_0(monkeypatch: pytest.MonkeyPatch, feed: Path) -> None:
+    price_test_model(monkeypatch)
+    # The first call costs $0.0045; the second could cost about $0.002 more, past the $0.005 cap.
+    monkeypatch.setenv("FEEDGAP_RUN_BUDGET", "0.005")
+    model = ScriptedChatModel(
+        replies=[tool_reply(SEARCH, input_tokens=5000, output_tokens=1000), tool_reply(PICK)]
+    )
+    use_model(monkeypatch, model)
+
+    result = runner.invoke(cli.app, ["shop", MISSION, "--feed", str(feed)])
+
+    assert result.exit_code == 0, result.output
+    assert "Step 1" in result.stdout
+    assert "Step 2" not in result.stdout
+    assert "Outcome:  budget" in result.stdout
+    assert len(model.received) == 1
+
+
+@pytest.mark.usefixtures("configured")
+def test_a_bad_gateway_setting_fails_before_any_model_is_built(
+    monkeypatch: pytest.MonkeyPatch, feed: Path
+) -> None:
+    refuse_model(monkeypatch)
+    monkeypatch.setenv("FEEDGAP_RUN_BUDGET", "-1")
+
+    result = runner.invoke(cli.app, ["shop", MISSION, "--feed", str(feed)])
+
+    assert result.exit_code != 0
+    assert "FEEDGAP_RUN_BUDGET" in result.output

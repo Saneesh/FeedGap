@@ -5,10 +5,12 @@ Plain functions that return lines, so the command stays thin and the format is e
 
 import json
 from collections.abc import Mapping
+from decimal import Decimal
 from typing import Any
 
 from feedgap.config.model_ref import ModelRef
 from feedgap.pricing.cost import decimal_text, total_cost
+from feedgap.pricing.prices import ModelPrice
 from feedgap.retrieval.embeddings import Embedder
 from feedgap.retrieval.rerank import Reranker
 from feedgap.shop.agent import RunRecord, Step
@@ -26,6 +28,7 @@ def run_header(
     max_steps: int,
     search: str = "keyword only, no reranker",
     persona_id: str | None = None,
+    budget: str = "none",
 ) -> list[str]:
     """What is about to run, printed before the first model call."""
     return [
@@ -36,8 +39,16 @@ def run_header(
         f"Persona:  {persona_id or 'none'}",
         f"Steps:    at most {max_steps}",
         f"Search:   {search}",
+        f"Budget:   {budget}",
         "",
     ]
+
+
+def budget_description(run_budget: Decimal, price: ModelPrice | None) -> str:
+    """The run cap as the header shows it. An unpriced model has no cap: its cost is unknown."""
+    if price is None:
+        return "cost unknown, uncapped"
+    return f"${run_budget} per run"
 
 
 def search_description(embedder: Embedder | None, reranker: Reranker | None) -> str:

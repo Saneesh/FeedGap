@@ -13,6 +13,8 @@ from pydantic import ValidationError
 from feedgap.catalog.product import Attribute, Product
 from feedgap.packs.pack import CategoryPack
 from feedgap.packs.units import plain
+from feedgap.retrieval.index import QueryError
+from feedgap.retrieval.text_search import TextSearch
 from feedgap.shop.filters import Filter, filter_problem
 from feedgap.shop.view import FeedView
 
@@ -72,6 +74,43 @@ def search_products(
         "matched": len(matches),
         "products": [_summary(product, checked) for product in matches[:limit]],
     }
+
+
+def search_text(
+    view: FeedView,
+    query: str,
+    category: str | None = None,
+    text_search: TextSearch | None = None,
+    *,
+    limit: int = 10,
+) -> ToolResult:
+    """Products ranked by how well their listing text matches `query`, best first.
+
+    It reads titles, bullet points and descriptions, never structured attributes, so it can find a
+    product whose attribute the feed leaves empty; confirming a requirement still needs the
+    listing to state a value. `text_search` decides the method (keyword by default; hybrid and
+    reranked when the run turned those on), and the result names it.
+    """
+    if category is not None and category not in view.packs:
+        return _unknown_category(view, category)
+    if not 1 <= limit <= MAX_LIMIT:
+        return {"error": f"limit must be between 1 and {MAX_LIMIT}; got {limit}."}
+    search = text_search or TextSearch(view.index)
+    try:
+        ranking = search.search(query, category)
+    except QueryError as error:
+        return {"error": str(error)}
+    return {
+        "query": query,
+        "category": category,
+        "method": ranking.method,
+        "products": [_listed(view, product_id) for product_id in ranking.product_ids[:limit]],
+    }
+
+
+def _listed(view: FeedView, product_id: str) -> ToolResult:
+    product = view.products[product_id]
+    return {"product_id": product_id, "category": product.category, "title": product.title}
 
 
 def get_product(view: FeedView, product_id: str) -> ToolResult:

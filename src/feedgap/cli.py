@@ -11,6 +11,8 @@ from feedgap.config.settings import Settings, load_settings
 from feedgap.feed.jsonl import FeedError, import_feed
 from feedgap.models.clients import chat_model_for
 from feedgap.packs.pack import load_packs
+from feedgap.pricing.prices import load_shipped_prices
+from feedgap.pricing.report import prices_report
 from feedgap.prompts.loader import load_prompt
 from feedgap.scan.compare import compare, expected_findings, findings_of
 from feedgap.scan.conflicts import check_feed_conflicts
@@ -140,6 +142,13 @@ def shop(
 
 # `NoReturn` tells pyright this function never returns, so after `_fail(...)` it knows the value
 # checked just before (the mission, say) can't be None.
+@app.command("prices")
+def prices() -> None:
+    """Print FeedGap's model prices, to enter in Phoenix so it shows the same cost."""
+    for line in prices_report(load_shipped_prices()):
+        typer.echo(line)
+
+
 def _fail(message: str) -> NoReturn:
     typer.echo(message, err=True)
     raise typer.Exit(code=1)

@@ -16,7 +16,7 @@ per stage. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Status
 
-In progress: **stage 4, retrieval**. FeedGap generates a synthetic appliance catalog with planted
+Done: **stage 4, retrieval**. FeedGap generates a synthetic appliance catalog with planted
 feed problems, finds missing, implausible and conflicting values with code alone, and runs one AI
 shopper on a customer's request against the feed. The shopper searches with SQL filters and with text
 search (keyword, optionally hybrid with embeddings and a reranker). Every run is traced, logged,
@@ -207,6 +207,24 @@ prompt, run the same mission with `--prompt shopper/v1`, then `uv run feedgap ru
 ```bash
 uv run feedgap shop shallow-washer --prompt shopper/v1
 ```
+
+## Measure retrieval
+
+`feedgap retrieval` scores each search method on 30 queries whose right answers come from the
+answer key, so a product whose feed hides its width still counts as relevant if it truly fits. It
+calls no chat model:
+
+```bash
+uv run feedgap data generate
+uv run feedgap retrieval
+uv run feedgap retrieval --k 5
+```
+
+It prints recall@k, nDCG@k and MRR for `filters` and `keyword`, and the share of hidden facts each
+method still finds, by planted problem kind. With `FEEDGAP_EMBEDDINGS=on` it adds `embeddings` and
+`hybrid` rows, and with `FEEDGAP_RERANKER=on` a `+rerank` row for each text method. `--feed`,
+`--answer-key` and `--queries` take other files. The results, and what they say, are in
+[docs/stages/04-retrieval.md](docs/stages/04-retrieval.md).
 
 ## Development
 

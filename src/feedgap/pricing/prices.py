@@ -7,6 +7,7 @@ prices used: each run records the file's `version`.
 import json
 from datetime import date
 from decimal import Decimal
+from importlib.resources import files
 from pathlib import Path
 from typing import Any, cast
 
@@ -48,6 +49,18 @@ class PriceFile(BaseModel):
     def price_for(self, provider: str, model_id: str) -> ModelPrice | None:
         """The price of one model, or None when the file doesn't list it."""
         return self.models.get(f"{provider}:{model_id}")
+
+
+def shipped_price_path() -> Path:
+    """The price file that ships with FeedGap, inside the installed package."""
+    # importlib.resources finds package data whether FeedGap runs from the
+    # source tree or from an installed wheel.
+    return Path(str(files("feedgap.pricing") / "data" / "prices.json"))
+
+
+def load_shipped_prices() -> PriceFile:
+    """Load the price file that ships with FeedGap."""
+    return load_price_file(shipped_price_path())
 
 
 def load_price_file(path: Path) -> PriceFile:

@@ -1,6 +1,12 @@
 # Tasks
 
-Stop for review after each `##` group. Every file written in this stage explains itself for a reader
+Stop for review at three checkpoints:
+
+1. After group 3: settings, the price file, `feedgap prices`, and cost in the run record.
+2. After group 5: traces in Phoenix and JSON logs.
+3. After group 9: the run store, `feedgap runs`, the shop command, and the stage docs.
+
+Every file written in this stage explains itself for a reader
 new to Python, and each new library states its purpose where it is first used. No test opens a network
 connection: tests that need spans collect them in memory.
 
@@ -61,5 +67,5 @@ connection: tests that need spans collect them in memory.
   budget (at most 8 model calls of at most 1024 output tokens) first, enter the prices from
   `feedgap prices` in Phoenix, run one mission, open its trace, and check that Phoenix's cost equals
   `feedgap runs show`'s; note the result, including any difference from cache reads, in the stage doc.
-- The human reviews and pushes after each group, and checks that CI is green.
+- The human reviews and pushes at each checkpoint, and checks that CI is green.
 - Archive the change once stage 3 is reviewed, before the `stage-03` tag is created.

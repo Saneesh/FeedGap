@@ -10,7 +10,9 @@ Read `docs/ROADMAP.md` and the active OpenSpec change before any task.
 - **How far to go before stopping:**
   - Setup stages (stage 0, and others the human names): implement the whole stage, then stop for
     review.
-  - From stage 2 on: stop after each task group (each `##` section of `tasks.md`) for review.
+  - From stage 2 on: stop at the review checkpoints listed at the top of the change's `tasks.md`:
+    2 or 3 per stage, each after a task group whose work can be tried on its own. Within a
+    checkpoint, go on from one group to the next without stopping.
 - **Always stop early** when a check fails and can't be fixed within the spec, when the work needs
   something the spec doesn't cover, or when a design question comes up. Never work around these
   silently.

@@ -41,7 +41,7 @@ connection: tests that need spans collect them in memory.
 
 ## 6. Run store
 
-- [ ] 6.1 First failing tests, with a store in a temporary folder: a picked run with three steps, costs, reasoning tokens and empty values saves and loads equal, with UTC times and exact decimals; the folder is created when missing; an unknown ID fails naming it; saving the same run twice fails and leaves one copy. Implement the SQLite store. Verify: the tests pass.
+- [x] 6.1 First failing tests, with a store in a temporary folder: a picked run with three steps, costs, reasoning tokens and empty values saves and loads equal, with UTC times and exact decimals; the folder is created when missing; an unknown ID fails naming it; saving the same run twice fails and leaves one copy. Implement the SQLite store. Verify: the tests pass.
 - [ ] 6.2 First failing tests: a new store records format version 1; a store with a higher version fails to open naming both versions and is left unchanged. Implement the version check. Verify: the tests pass.
 
 ## 7. Run report

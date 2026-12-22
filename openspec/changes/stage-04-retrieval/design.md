@@ -123,9 +123,16 @@ embedding a query, each returning plain `tuple[float, ...]` vectors:
 - Cosine similarity is computed in plain Python: 60 × 384 multiplications per query take a fraction
   of a millisecond. That keeps numpy, and its types, out of `src/` outside the adapter.
 
-The adapter uses fastembed's `query_embed` and `passage_embed`, if the current documentation confirms
-them at task 3.1. BGE models are trained with a prefix for queries, and those methods add it.
-Otherwise it uses `embed` for both, and the stage doc records that.
+Checked at task 3.1 against the installed fastembed 0.10.0:
+
+- `TextEmbedding(model_name, cache_dir, ...)` has `embed`, `query_embed` and `passage_embed`, and each
+  yields one numpy array per text.
+- For `bge-small-en-v1.5`, `query_embed` and `passage_embed` add no prefix: the base class just calls
+  `embed`, and only some models, such as the multitask ones, override them.
+
+The adapter still calls `passage_embed` for listings and `query_embed` for queries, so a model that
+treats them differently gets that treatment. It adds no prefix itself, because BGE v1.5 was trained
+to retrieve without its query instruction.
 
 Listings are embedded once, when the run's index is built with embeddings on. That's about 60 short
 texts, a second or two on the M1. Queries are embedded when searched.

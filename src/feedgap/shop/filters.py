@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from feedgap.packs.pack import CategoryPack
-from feedgap.packs.units import kind_of, known_units
+from feedgap.packs.units import convert, kind_of, known_units
 
 # `Literal[...]` lists the only values allowed. Pydantic rejects anything else with a message that
 # names them, which is what the model reads when it sends a wrong operator.
@@ -56,3 +56,19 @@ def filter_problem(condition: Filter, pack: CategoryPack) -> str | None:
             f"{unit_kind}. Use one of: {same_kind}."
         )
     return None
+
+
+def meets(condition: Filter, value: Decimal | None, unit: str) -> bool:
+    """True when `value`, in `unit`, passes `condition`. An empty value never passes.
+
+    It is the same rule as the index's SQL filter (`<=`, `>=`, `=`, and NULL never matches), for
+    checking a known value in Python, such as a product's true value in the answer key.
+    """
+    if value is None:
+        return False
+    target = convert(condition.value, condition.unit, unit)
+    if condition.operator == "max":
+        return value <= target
+    if condition.operator == "min":
+        return value >= target
+    return value == target

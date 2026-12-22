@@ -23,6 +23,7 @@ data/downloads/
 data/generated/
 data/runs/
 data/models/
+data/cache/
 *.db
 *.db-journal
 *.sqlite

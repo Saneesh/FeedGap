@@ -29,6 +29,8 @@ from feedgap.config.model_ref import ModelRef
 from feedgap.pricing.cost import call_cost
 from feedgap.pricing.prices import ModelPrice, PriceFile
 from feedgap.prompts.loader import Prompt
+from feedgap.retrieval.embeddings import Embedder
+from feedgap.retrieval.rerank import Reranker
 from feedgap.shop.agent_tools import shopper_tools
 from feedgap.shop.missions import Mission
 from feedgap.shop.pick import Pick
@@ -135,6 +137,8 @@ def run_shopper(
     timer: Callable[[], float] = time.perf_counter,
     code_version: Callable[[], str] = current_code_version,
     telemetry: Telemetry | None = None,
+    embedder: Embedder | None = None,
+    reranker: Reranker | None = None,
 ) -> RunRecord:
     """Run one shopper on `mission` and return the record of the run.
 
@@ -143,12 +147,13 @@ def run_shopper(
     and for `code_version`, which otherwise asks git. Each step's cost uses the model's price in
     `prices`; without prices, or for a model the file doesn't list, costs are empty. `telemetry`
     is told about each model call and tool call, for traces and logs; by default nothing is.
-    (The `*` in the signature makes every parameter after it keyword-only.)
+    `embedder` and `reranker` make the shopper's `search_text` hybrid and reranked; by default it
+    is keyword only. (The `*` in the signature makes every parameter after it keyword-only.)
     """
     # A random UUID: unique without any coordination, so records from many runs never collide.
     run_id = str(uuid.uuid4())
     started_at = clock()
-    tool_list = shopper_tools(view, mission)
+    tool_list = shopper_tools(view, mission, embedder, reranker)
     tools = {tool.name: tool for tool in tool_list}
     # `bind_tools` returns a model that sends the tools' schemas with every request.
     bound = model.bind_tools(tool_list)

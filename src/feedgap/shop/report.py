@@ -9,6 +9,8 @@ from typing import Any
 
 from feedgap.config.model_ref import ModelRef
 from feedgap.pricing.cost import decimal_text, total_cost
+from feedgap.retrieval.embeddings import Embedder
+from feedgap.retrieval.rerank import Reranker
 from feedgap.shop.agent import RunRecord, Step
 from feedgap.shop.missions import Mission
 
@@ -17,7 +19,13 @@ from feedgap.shop.missions import Mission
 MAX_RESULT_CHARS = 240
 
 
-def run_header(mission: Mission, model: ModelRef, prompt_id: str, max_steps: int) -> list[str]:
+def run_header(
+    mission: Mission,
+    model: ModelRef,
+    prompt_id: str,
+    max_steps: int,
+    search: str = "keyword only, no reranker",
+) -> list[str]:
     """What is about to run, printed before the first model call."""
     return [
         f"Mission:  {mission.id} ({mission.category})",
@@ -25,8 +33,16 @@ def run_header(mission: Mission, model: ModelRef, prompt_id: str, max_steps: int
         f"Model:    {model.provider}:{model.model_id}",
         f"Prompt:   {prompt_id}",
         f"Steps:    at most {max_steps}",
+        f"Search:   {search}",
         "",
     ]
+
+
+def search_description(embedder: Embedder | None, reranker: Reranker | None) -> str:
+    """How `search_text` ranks in this run: `keyword only, no reranker`, or the models it uses."""
+    method = f"hybrid (keyword + {embedder.model_name})" if embedder else "keyword only"
+    rerank = f"reranker {reranker.model_name}" if reranker else "no reranker"
+    return f"{method}, {rerank}"
 
 
 def run_report(record: RunRecord) -> list[str]:

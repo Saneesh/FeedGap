@@ -14,7 +14,9 @@ from feedgap.models.clients import chat_model_for
 from feedgap.packs.pack import load_packs
 from feedgap.pricing.prices import load_shipped_prices
 from feedgap.pricing.report import prices_report
-from feedgap.prompts.loader import load_prompt
+from feedgap.prompts.loader import PromptError, load_prompt
+from feedgap.retrieval.local_models import load_embedder, load_reranker
+from feedgap.retrieval.settings import load_retrieval_settings
 from feedgap.runs.report import GroupField, parse_since, runs_report
 from feedgap.runs.store import DEFAULT_STORE_PATH, RunFilter, RunStore, RunStoreError
 from feedgap.scan.compare import compare, expected_findings, findings_of
@@ -30,7 +32,13 @@ from feedgap.shop.agent import (
     utc_now,
 )
 from feedgap.shop.missions import load_missions
-from feedgap.shop.report import run_cost_lines, run_header, run_report, run_version_lines
+from feedgap.shop.report import (
+    run_cost_lines,
+    run_header,
+    run_report,
+    run_version_lines,
+    search_description,
+)
 from feedgap.shop.view import FeedView
 from feedgap.synth.answer_key import AnswerKeyError, read_answer_key
 from feedgap.synth.write import DEFAULT_COUNT, DEFAULT_OUT, DEFAULT_SEED, write_catalog
@@ -129,6 +137,9 @@ def shop(
         DEFAULT_MAX_STEPS
     ),
     store: StoreOption = DEFAULT_STORE_PATH,
+    prompt_id: Annotated[
+        str, typer.Option("--prompt", help="The shopper prompt version, such as shopper/v1.")
+    ] = SHOPPER_PROMPT_ID,
 ) -> None:
     """Run one AI shopper on a mission. Calls the configured persona model (one call per step)."""
     # Everything that can be wrong is checked first, so a bad mission, feed or setting never costs
@@ -144,15 +155,20 @@ def shop(
         products = import_feed(feed)
         settings = load_settings()
         telemetry_settings = load_telemetry_settings()
+        prompt = load_prompt(prompt_id)
+        retrieval_settings = load_retrieval_settings()
+        # A local model loads (and, the first time, downloads) here, before any chat model call.
+        embedder = load_embedder(retrieval_settings)
+        reranker = load_reranker(retrieval_settings)
         # Building the client sends no request; it fails here for a provider with no client yet.
         model = chat_model_for(Role.PERSONA, settings)
-    except FeedError as error:
+    except (FeedError, PromptError) as error:
         _fail(str(error))
     except ConfigError as error:
         _fail("\n".join(["Configuration problems:", *(f"  - {p}" for p in error.problems)]))
     model_ref = settings.models[Role.PERSONA]
-    prompt = load_prompt(SHOPPER_PROMPT_ID)
-    typer.echo("\n".join(run_header(mission, model_ref, prompt.id, max_steps)))
+    search = search_description(embedder, reranker)
+    typer.echo("\n".join(run_header(mission, model_ref, prompt.id, max_steps, search)))
     tracing = setup_tracing(telemetry_settings)
     try:
         with log_to_file(store.parent / LOG_FILE_NAME, telemetry_settings.log_level):
@@ -165,6 +181,8 @@ def shop(
                 max_steps=max_steps,
                 prices=load_shipped_prices(),
                 telemetry=tracing.telemetry,
+                embedder=embedder,
+                reranker=reranker,
             )
     finally:
         # Send the spans still queued, waiting at most a few seconds, even if the run raised.

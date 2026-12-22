@@ -15,6 +15,7 @@ ranks matches with BM25, a score that rewards listings containing more of the qu
 rarer ones. It is part of the SQLite that ships with Python, so it needs no extra package.
 """
 
+import re
 import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -49,6 +50,11 @@ CREATE VIRTUAL TABLE listing_text USING fts5(
     tokenize = 'porter unicode61'
 );
 """
+
+
+class QueryError(ValueError):
+    """Raised when a text query can't be searched, such as one with no words."""
+
 
 # The SQL comparison for each filter operator. Only these fixed strings are ever put into a query;
 # every value goes in through a `?` placeholder.
@@ -146,9 +152,22 @@ class ProductIndex:
         return tuple(row[0] for row in rows)
 
 
+# `\w+` matches a run of letters, digits or underscores, in any script: one word.
+_WORD = re.compile(r"\w+")
+
+
 def _match_expression(query: str) -> str:
-    """The FTS5 query for `query`: any of its words."""
-    return " OR ".join(query.split())
+    """The FTS5 query for `query`: any of its words, each quoted.
+
+    FTS5 has its own query language (`AND`, `"..."`, `*`, brackets), so the shopper's text is
+    never passed as written: a stray quote would be an error, and `AND` would change the meaning.
+    A quoted word is always just a word, and joining with OR lets BM25 rank listings that contain
+    more of the words higher, instead of hiding a listing that lacks one of them.
+    """
+    words = _WORD.findall(query)
+    if not words:
+        raise QueryError(f"The query {query!r} has no words to search for.")
+    return " OR ".join(f'"{word}"' for word in words)
 
 
 def _attribute_rows(product: Product, pack: CategoryPack) -> list[tuple[str, str, float | None]]:

@@ -4,7 +4,7 @@ import pytest
 
 from feedgap.catalog.product import Product
 from feedgap.packs.pack import load_packs
-from feedgap.retrieval.index import ProductIndex
+from feedgap.retrieval.index import ProductIndex, QueryError
 
 
 def _product(product_id: str, category: str, **text: object) -> Product:
@@ -50,3 +50,20 @@ def test_category_limits_the_results(index: ProductIndex) -> None:
 
 def test_without_a_category_every_category_is_searched(index: ProductIndex) -> None:
     assert set(index.keyword_ids("quiet")) == {"DW-001", "RF-001"}
+
+
+def test_search_syntax_in_the_query_is_searched_as_words(index: ProductIndex) -> None:
+    # Quotes, AND, brackets and * mean something to FTS5; here they must be plain words.
+    tricky = index.keyword_ids('"slimline" AND (family)*', "dishwasher")
+
+    assert tricky == index.keyword_ids("slimline and family", "dishwasher")
+    assert set(tricky) == {"DW-002", "DW-004", "DW-005"}
+
+
+def test_a_query_with_no_words_is_rejected(index: ProductIndex) -> None:
+    with pytest.raises(QueryError, match="no words"):
+        index.keyword_ids("?!")
+
+
+def test_a_word_no_listing_contains_gives_no_results(index: ProductIndex) -> None:
+    assert index.keyword_ids("xylophone", "dishwasher") == ()

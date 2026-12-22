@@ -65,7 +65,7 @@ chat model, or opens a network connection.
 
 ## 9. Close the stage
 
-- [ ] 9.1 Run `feedgap retrieval` on the default catalog three times: with embeddings and the reranker off; and, with the human's go-ahead for the one-time downloads (about 67 MB and 80 MB), with embeddings on, then with both on. Keep the tables for the stage doc. Verify: all three commands exit 0, and the tables are saved in the scratchpad.
+- [x] 9.1 Run `feedgap retrieval` on the default catalog three times: with embeddings and the reranker off; and, with the human's go-ahead for the one-time downloads (about 67 MB and 80 MB), with embeddings on, then with both on. Keep the tables for the stage doc. Verify: all three commands exit 0, and the tables are saved in the scratchpad.
 - [ ] 9.2 Write `docs/stages/04-retrieval.md`. Cover:
   - what the stage adds, and why the problem needs each kind of search;
   - the production mapping, as a table and a Mermaid diagram;

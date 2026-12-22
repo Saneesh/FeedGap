@@ -16,10 +16,11 @@ per stage. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Status
 
-In progress: **stage 3, tracing**. FeedGap generates a synthetic appliance catalog with planted feed
-problems, finds missing, implausible and conflicting values with code alone, and runs one AI shopper
-on a customer's request against the feed. Every run is traced, logged, priced and stored, so runs can
-be compared.
+In progress: **stage 4, retrieval**. FeedGap generates a synthetic appliance catalog with planted
+feed problems, finds missing, implausible and conflicting values with code alone, and runs one AI
+shopper on a customer's request against the feed. The shopper searches with SQL filters and with text
+search (keyword, optionally hybrid with embeddings and a reranker). Every run is traced, logged,
+priced and stored, so runs can be compared.
 
 ## Setup
 
@@ -100,7 +101,7 @@ most 8 calls per run (change with `--max-steps`), each reply capped at 1024 toke
 enough. The model must support tool use; Groq lists those models on its
 [tool use page](https://console.groq.com/docs/tool-use) under "Supported Models".
 
-It prints the model, prompt version and step limit first, then each step's tool calls and results,
+It prints the model, prompt version, step limit and text search method first, then each step's tool calls and results,
 and finally the outcome (`picked`, `no_pick`, `step_limit` or `error`) with the pick and its reasons.
 Use `--feed` to run on another feed.
 
@@ -167,6 +168,45 @@ The run is still logged and stored. `FEEDGAP_TRACES_ENDPOINT` sends traces somew
 Phoenix is under the [Elastic License 2.0](https://github.com/Arize-ai/phoenix/blob/main/LICENSE),
 which is source-available rather than open source: running it on your own machine is allowed. FeedGap
 sends plain OpenTelemetry (OTLP) traces, so another trace viewer works by changing the endpoint.
+
+## Search by text
+
+The shopper has two ways to search. `search_products` filters structured attributes (width at most
+45 cm), and never matches a value the feed leaves empty. `search_text` ranks products by how well
+their title, bullet points and description match the shopper's words ("quiet slim"), so it can find a
+product whose attributes leave a fact out; the shopper still has to read the listing to confirm it.
+A trace shows which search the shopper chose.
+
+By default text search is **keyword** search: SQLite's full-text search (FTS5), ranked by BM25. It
+needs no extra package and no model.
+
+Two optional local models make it better. Both run on the CPU, cost nothing, and download once into
+`data/models/` (git-ignored):
+
+- **Embeddings** (`BAAI/bge-small-en-v1.5`, about 67 MB) rank listings by meaning, so "silent" can
+  match "quiet". Keyword and embedding rankings are combined by reciprocal rank fusion: **hybrid**
+  search.
+- **A reranker** (`Xenova/ms-marco-MiniLM-L-6-v2`, about 80 MB) reads the query and each of the top
+  20 listings together and reorders them.
+
+They use the `fastembed` package. `uv sync` already installs it for development; without the dev
+group, run `uv sync --extra embeddings`. Then turn either on in `.env` or the environment:
+
+```bash
+FEEDGAP_EMBEDDINGS=on
+FEEDGAP_RERANKER=on
+```
+
+The run's header then names the models (`Search:   hybrid (keyword + BAAI/bge-small-en-v1.5),
+reranker Xenova/ms-marco-MiniLM-L-6-v2`). `.env.example` lists the settings for another model or
+cache folder.
+
+The shopper's prompt is now `shopper/v2`, which describes `search_text`. To compare with the stage 2
+prompt, run the same mission with `--prompt shopper/v1`, then `uv run feedgap runs --by prompt`:
+
+```bash
+uv run feedgap shop shallow-washer --prompt shopper/v1
+```
 
 ## Development
 

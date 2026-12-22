@@ -332,3 +332,165 @@ One entry per real decision: what was chosen, what else was considered, and why.
 - **Why:** the repository is a learning path for a reader new to Python. The first, heavier comments
   were found to bury the useful ones, so they were trimmed. Adding comments to stages 0 and 1 is a
   separate change.
+
+## Stage 3: Tracing
+
+### Three signals from one record (draft)
+
+- **Chosen:** traces, logs and metrics all come from the run record. The loop reports each event once;
+  the same event becomes a span and a log line, the finished record is stored, and metrics are
+  computed from stored records by `feedgap runs`.
+- **Considered:** the OpenTelemetry metrics and logs SDKs; traces only, with Phoenix's UI for totals.
+- **Why:** each signal answers a different question (one run in detail, events across runs, totals
+  sliced by what changed), and one source means they can't disagree. The OpenTelemetry metrics and
+  logs SDKs need a collector and Prometheus, so containers; Phoenix ingests traces only. Metrics
+  counted at run time can't be re-sliced by a field nobody thought to count, while stored records can.
+  Phoenix's totals can't be sliced by FeedGap's own fields, and vanish when its database is cleared.
+
+### Local stand-ins for a production telemetry pipeline (draft)
+
+- **Chosen:** keep the production shape (record every model call once, send it to raw events,
+  metrics, logs and traces) with local stand-ins: the loop's one model-call point and telemetry
+  interface for the gateway, SQLite for raw events, `feedgap runs` for metrics and the dashboard, a
+  JSON lines file for logs, and Phoenix for traces. Document the mapping in the stage doc; build a
+  gateway module in stage 5 and a cost and steps alert in stage 6; describe the full version,
+  including many merchants, in stage 13's production doc.
+- **Considered:** running a gateway service (LiteLLM proxy or Portkey), an OpenTelemetry Collector,
+  and Prometheus with Grafana locally.
+- **Why:** they need containers on an 8 GB machine, and a single-user tool on one provider gets no new
+  answers from them. Each stand-in can be swapped for its production piece: traces are plain OTLP,
+  and the stored record is the row a warehouse table would hold.
+
+### Phoenix, started with `uvx`, as a licence exception (draft)
+
+- **Chosen:** Arize Phoenix as the trace viewer, run as its own tool with
+  `uvx --from arize-phoenix phoenix serve`. FeedGap only sends it spans.
+- **Considered:** Langfuse self-hosted (seven containers; its guide asks for 16 GiB of memory);
+  Langfuse Cloud (spans leave the machine, another key, and its free tier is too small for stage 5);
+  Phoenix as a dev dependency (about 85 more packages in the lock file and CI); Phoenix Cloud.
+- **Why:** one Python process with SQLite, free and offline, built for LLM traces and later for evals.
+- **Licence:** Phoenix is under the Elastic License 2.0, source-available rather than open source. It
+  allows running Phoenix locally and forbids offering it as a hosted service. Because it is a tool the
+  developer runs, not a library FeedGap imports, it is a deliberate exception to "open-source
+  libraries throughout". FeedGap's spans are plain OTLP, so another viewer is a change of endpoint.
+
+### Our own spans, with OpenInference names (draft)
+
+- **Chosen:** FeedGap writes its spans with the OpenTelemetry SDK, using the attribute names from
+  `openinference-semantic-conventions`: `shopper_run` (AGENT), one `model_call` (LLM) per step, and one
+  span per tool call (TOOL) under the model call that asked for it. Fields with no standard name (run
+  ID, mission, outcome, finish reason) go in `metadata`.
+- **Considered:** `openinference-instrumentation-langchain`, which patches LangChain to emit spans;
+  OpenTelemetry's GenAI conventions (`gen_ai.*`).
+- **Why:** the patching library's spans come from library internals, we'd still need our own run span,
+  and the patching breaks on upgrades. The GenAI conventions are the vendor-neutral standard but still
+  marked as in development, and Phoenix reads OpenInference. A test checks the names against the
+  package's constants, since it is a 0.x package.
+
+### The loop reports to a telemetry interface (draft)
+
+- **Chosen:** `run_shopper` takes a `telemetry` argument following a small `Protocol`, with a context
+  manager per run, per model call and per tool call. The default does nothing. Only
+  `src/feedgap/telemetry/` imports OpenTelemetry.
+- **Considered:** OpenTelemetry calls directly in the loop.
+- **Why:** the loop keeps its one-screen shape, one set of events drives spans and log lines, and loop
+  tests check events with a recording fake instead of parsing spans.
+
+### A tracer always exists; "off" means no exporter (draft)
+
+- **Chosen:** FeedGap always creates a tracer provider, so every run has a trace ID that its record and
+  log lines share. `FEEDGAP_TRACING=on`, the default, adds the OTLP exporter; `off` adds none. A failed
+  export gives one warning naming the endpoint and how to start Phoenix; OpenTelemetry's own repeated
+  errors are silenced; each export gives up after 5 seconds and the command waits at most 5 seconds for
+  the last spans.
+- **Considered:** no tracer when tracing is off.
+- **Why:** without a tracer a run would have no trace ID, so its log lines could be matched only by run
+  ID. Phoenix not running must never fail or slow a run.
+- **Detail:** OpenTelemetry's batch processor ignores the time limit on flushing and has none on
+  shutdown, so the shutdown runs on a background thread that the command waits for at most 5 seconds.
+
+### Our own price file, with cost fixed at record time (draft)
+
+- **Chosen:** `src/feedgap/pricing/data/prices.json`, with a version, the date checked and the source,
+  and prices per million tokens as `Decimal`. Prices are Groq's models page's for its tool-use models;
+  "Contact Sales" models are left out, so their cost stays empty. Cached input costs half the input
+  price for the gpt-oss models, from Groq's prompt-caching page. Cost is computed when the step is
+  recorded, and the run keeps the price file version.
+- **Considered:** Phoenix's built-in prices only; LiteLLM's price list; computing cost only in the
+  report.
+- **Why:** the report needs cost too, LiteLLM is a large dependency whose prices aren't versioned in
+  this repository, and computing cost later would change old runs' costs whenever prices changed.
+  `Decimal`, because floating point turns sums of tiny prices into values like 0.00047000000000000004.
+- **Assumption:** output tokens include reasoning tokens. Groq's documentation doesn't say; the first
+  live run checks that each step's output tokens are at least its reasoning tokens.
+
+### Phoenix shows FeedGap's cost (draft)
+
+- **Chosen:** FeedGap sends `llm.cost.total` on each model call span, and `feedgap prices` prints each
+  model's exact-match name pattern (`^<model-id>$`), provider and prices to enter as custom prices in
+  Phoenix, which take precedence over its built-in prices.
+- **Considered:** letting Phoenix show its own estimate.
+- **Why:** the trace and the report should show one cost. Phoenix's custom prices cover prompt and
+  completion tokens only, so a run with cache reads may still differ; the first live run checks this.
+
+### Fingerprints and code version in the record (draft)
+
+- **Chosen:** each run records the SHA-256 of its prompt text and of its tool descriptions as sent
+  (their JSON schemas with sorted keys), and the code version: the package version plus, in a git
+  checkout, the short commit and `+dirty`.
+- **Considered:** the prompt ID alone.
+- **Why:** a change in behaviour has three causes, the prompt, the tools and the code, and each needs
+  its own marker. The prompt ID relies on a rule (never edit a version); the fingerprint checks it, and
+  the report warns when one prompt ID has two texts. The tool descriptions have no version of their own.
+
+### Logs as JSON lines through the standard library (draft)
+
+- **Chosen:** Python's `logging` with a `feedgap` logger and a small formatter writing one JSON object
+  per line (UTC time, level, event, run ID, trace ID and the event's fields), appended to
+  `feedgap.log.jsonl` beside the run store.
+- **Considered:** `structlog`; the OpenTelemetry logs SDK; plain text lines.
+- **Why:** each line can be filtered by any field with `grep` or `jq`, or read by a collector later,
+  and the trace ID links it to its trace. `structlog` is a dependency for what a short formatter does;
+  the logs SDK needs a collector; plain text can't be sliced. Lines carry event fields only, never
+  settings, so a key can't reach them.
+
+### Run store in SQLite (draft)
+
+- **Chosen:** Python's built-in `sqlite3`, one file `data/runs/runs.sqlite`, with tables `meta`,
+  `runs`, `steps` and `tool_calls`. A run is saved in one transaction, saving the same run ID twice
+  fails, and the file records format version 1; a FeedGap that finds another version refuses the file
+  without changing it. Times are stored as UTC text, always with microseconds, so text order is time
+  order; costs as decimal text.
+- **Considered:** a JSON Lines file of records; DuckDB; SQLAlchemy.
+- **Why:** no dependency, one file, and SQL for the report's filters. Stage 4 plans SQLite for the
+  merchant database anyway. A JSON Lines file makes every report read everything and can't stop
+  duplicates; DuckDB and SQLAlchemy are new dependencies.
+
+### The report: SQL to select, Python to summarise (draft)
+
+- **Chosen:** SQL selects runs by the filters; a pure function summarises each group. `--by` takes up
+  to two fields. Percentiles use the nearest-rank method, the value at position ⌈p × n⌉ of the sorted
+  call durations, computed in `Decimal` so float rounding can't move the position.
+- **Considered:** pandas; Phoenix's UI.
+- **Why:** pandas is a large dependency for a few sums; Phoenix can't slice by FeedGap's fields
+  offline. SQLite has no percentile function, and a nearest-rank percentile is always a real call's
+  duration, so it can be checked by hand. Personas (stage 5) become one more `--by` field.
+
+### `feedgap shop`: run, save, then print (draft)
+
+- **Chosen:** check the mission, feed and every setting first; set up logging and tracing; run; save
+  the run; print it with its cost and trace ID; send the last spans. A run that can't be saved is still
+  printed, and the command then exits 1 naming the store.
+- **Considered:** opening the store before the run, so a bad store path fails before any model call.
+- **Why:** a run that has already been paid for should never be lost from the screen. Opening the
+  store early would catch only some failures (a full disk still fails at save), so the save is checked
+  where it happens.
+
+### Time to first token left out (draft)
+
+- **Chosen:** no time-to-first-token measure. `--min-call-seconds` (a model call at least that long)
+  stands in for "a first token within 2 minutes". Cache-write tokens are left out too.
+- **Considered:** streaming replies to time the first token.
+- **Why:** replies aren't streamed, so only the whole call's duration is known; measuring the first
+  token would change the model client and the loop. For a whole-reply call, a slow first token means a
+  slow call. Groq doesn't report cache writes.

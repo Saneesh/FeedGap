@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 
+from feedgap.pricing.cost import decimal_text
 from feedgap.runs.summary import Summary, summarise
 from feedgap.shop.agent import RunRecord
 
@@ -56,6 +57,49 @@ def group_runs(records: Sequence[RunRecord], by: Sequence[GroupField]) -> tuple[
         assert summary is not None
         rows.append(GroupRow(key, summary))
     return tuple(rows)
+
+
+def runs_report(records: Sequence[RunRecord], by: Sequence[GroupField]) -> list[str]:
+    """The text `feedgap runs` prints: warnings, the totals, then one block per group."""
+    total = summarise(records)
+    if total is None:
+        return ["No runs match."]
+    lines = [f"Warning: {warning}" for warning in fingerprint_warnings(records)]
+    lines += summary_lines("All runs", total)
+    if by:
+        for row in group_runs(records, by):
+            label = ", ".join(f"{field}={value}" for field, value in zip(by, row.key, strict=True))
+            lines += summary_lines(label, row.summary)
+    return lines
+
+
+def summary_lines(label: str, summary: Summary) -> list[str]:
+    """One block of the report: a group's runs, outcomes, steps, tokens, cost and call times."""
+    outcomes = ", ".join(f"{count} {outcome}" for outcome, count in summary.outcomes.items())
+    without = summary.runs_without_cost
+    cost = f"${decimal_text(summary.cost)}"
+    if without:
+        cost += f" ({_count(without, 'run')} without cost)"
+    lines = [
+        f"{label}: {_count(summary.runs, 'run')}",
+        f"  outcomes: {outcomes}",
+        f"  steps:    {summary.mean_steps:.1f} per run",
+        f"  tokens:   {summary.input_tokens} in, {summary.output_tokens} out, "
+        f"{summary.reasoning_tokens} reasoning, {summary.cache_read_tokens} cache read",
+        f"  cost:     {cost}",
+    ]
+    if summary.median_call_seconds is not None:
+        lines.append(
+            f"  calls:    median {summary.median_call_seconds:.2f} s, "
+            f"p95 {summary.p95_call_seconds:.2f} s, slowest {summary.slowest_call_seconds:.2f} s"
+        )
+    lines.append("")
+    return lines
+
+
+def _count(number: int, noun: str) -> str:
+    """`1 run`, `2 runs`."""
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 
 def fingerprint_warnings(records: Sequence[RunRecord]) -> tuple[str, ...]:

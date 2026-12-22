@@ -14,13 +14,15 @@ from feedgap.packs.pack import load_packs
 from feedgap.pricing.prices import load_shipped_prices
 from feedgap.pricing.report import prices_report
 from feedgap.prompts.loader import load_prompt
+from feedgap.runs.report import GroupField, parse_since, runs_report
+from feedgap.runs.store import DEFAULT_STORE_PATH, RunFilter, RunStore, RunStoreError
 from feedgap.scan.compare import compare, expected_findings, findings_of
 from feedgap.scan.conflicts import check_feed_conflicts
 from feedgap.scan.gaps import scan_feed_gaps
 from feedgap.scan.report import comparison_report, findings_report
-from feedgap.shop.agent import DEFAULT_MAX_STEPS, SHOPPER_PROMPT_ID, Outcome, run_shopper
+from feedgap.shop.agent import DEFAULT_MAX_STEPS, SHOPPER_PROMPT_ID, Outcome, run_shopper, utc_now
 from feedgap.shop.missions import load_missions
-from feedgap.shop.report import run_header, run_report
+from feedgap.shop.report import run_cost_lines, run_header, run_report, run_version_lines
 from feedgap.shop.view import FeedView
 from feedgap.synth.answer_key import AnswerKeyError, read_answer_key
 from feedgap.synth.write import DEFAULT_COUNT, DEFAULT_OUT, DEFAULT_SEED, write_catalog
@@ -30,6 +32,10 @@ config_app = typer.Typer(no_args_is_help=True, help="Inspect FeedGap's configura
 app.add_typer(config_app, name="config")
 data_app = typer.Typer(no_args_is_help=True, help="Generate FeedGap's synthetic catalog.")
 app.add_typer(data_app, name="data")
+runs_app = typer.Typer(help="Compare stored shopper runs, or show one. Calls no model.")
+app.add_typer(runs_app, name="runs")
+
+StoreOption = Annotated[Path, typer.Option("--store", help="The run store file.")]
 
 
 @config_app.command("check")
@@ -140,8 +146,6 @@ def shop(
         raise typer.Exit(code=1)
 
 
-# `NoReturn` tells pyright this function never returns, so after `_fail(...)` it knows the value
-# checked just before (the mission, say) can't be None.
 @app.command("prices")
 def prices() -> None:
     """Print FeedGap's model prices, to enter in Phoenix so it shows the same cost."""
@@ -149,6 +153,81 @@ def prices() -> None:
         typer.echo(line)
 
 
+# `invoke_without_command=True` runs this function for a plain `feedgap runs`; for
+# `feedgap runs show`, Typer runs `show` instead and `invoked_subcommand` names it.
+@runs_app.callback(invoke_without_command=True)
+def runs(
+    ctx: typer.Context,
+    store: StoreOption = DEFAULT_STORE_PATH,
+    by: Annotated[
+        list[GroupField] | None,
+        typer.Option(help="Group by this field; give it twice for two levels."),
+    ] = None,
+    since: Annotated[
+        str | None, typer.Option(help="Runs started since: a number of days (28d) or a UTC date.")
+    ] = None,
+    outcome: Annotated[Outcome | None, typer.Option(help="Only runs with this outcome.")] = None,
+    provider: Annotated[str | None, typer.Option(help="Only runs on this provider.")] = None,
+    model: Annotated[str | None, typer.Option(help="Only runs with this model ID.")] = None,
+    prompt: Annotated[str | None, typer.Option(help="Only runs with this prompt ID.")] = None,
+    mission: Annotated[str | None, typer.Option(help="Only runs of this mission.")] = None,
+    min_reasoning_tokens: Annotated[
+        int | None, typer.Option(min=0, help="Only runs with at least this many reasoning tokens.")
+    ] = None,
+    min_call_seconds: Annotated[
+        float | None, typer.Option(min=0, help="Only runs with a model call at least this long.")
+    ] = None,
+) -> None:
+    """Totals over the stored runs the filters select, grouped by up to two fields."""
+    if ctx.invoked_subcommand is not None:
+        return
+    fields = by or []
+    if len(fields) > 2:
+        _fail("Give --by at most twice.")
+    try:
+        start = parse_since(since, now=utc_now()) if since is not None else None
+    except ValueError as error:
+        _fail(str(error))
+    run_filter = RunFilter(
+        since=start,
+        outcome=outcome,
+        provider=provider,
+        model=model,
+        prompt=prompt,
+        mission=mission,
+        min_reasoning_tokens=min_reasoning_tokens,
+        min_call_seconds=min_call_seconds,
+    )
+    # A store that doesn't exist yet has no runs; reading it shouldn't create it.
+    records = _open_store(store).select(run_filter) if store.exists() else ()
+    typer.echo("\n".join(runs_report(records, fields)))
+
+
+@runs_app.command("show")
+def show(
+    run_id: Annotated[str, typer.Argument(help="The run's ID, as `feedgap shop` printed it.")],
+    store: StoreOption = DEFAULT_STORE_PATH,
+) -> None:
+    """Print one stored run as `feedgap shop` printed it, with its trace ID and versions."""
+    if not store.exists():
+        _fail(f"No stored run has the ID {run_id!r}: there is no run store at {store}.")
+    try:
+        record = _open_store(store).load(run_id)
+    except RunStoreError as error:
+        _fail(str(error))
+    lines = run_report(record) + run_cost_lines(record) + run_version_lines(record)
+    typer.echo("\n".join(lines))
+
+
+def _open_store(path: Path) -> RunStore:
+    try:
+        return RunStore.open(path)
+    except RunStoreError as error:
+        _fail(str(error))
+
+
+# `NoReturn` tells pyright this function never returns, so after `_fail(...)` it knows the value
+# checked just before (the mission, say) can't be None.
 def _fail(message: str) -> NoReturn:
     typer.echo(message, err=True)
     raise typer.Exit(code=1)

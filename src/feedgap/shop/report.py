@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from feedgap.config.model_ref import ModelRef
+from feedgap.pricing.cost import decimal_text, total_cost
 from feedgap.shop.agent import RunRecord, Step
 from feedgap.shop.missions import Mission
 
@@ -44,6 +45,27 @@ def run_report(record: RunRecord) -> list[str]:
         lines.append(f"  reasons:     {pick.reasons}")
     lines.append(f"Run ID:   {record.run_id}")
     return lines
+
+
+def run_cost_lines(record: RunRecord) -> list[str]:
+    """The run's total cost and trace ID, printed after the report."""
+    cost = total_cost(step.cost for step in record.steps)
+    return [
+        f"Cost:     ${decimal_text(cost)}"
+        if cost is not None
+        else "Cost:     none (unpriced model or tokens not reported)",
+        f"Trace ID: {record.trace_id or 'none (not traced)'}",
+    ]
+
+
+def run_version_lines(record: RunRecord) -> list[str]:
+    """What the run was made with: prompt and tool fingerprints, code and price file versions."""
+    return [
+        f"Prompt:   {record.prompt_id}, fingerprint {record.prompt_fingerprint}",
+        f"Tools:    fingerprint {record.tools_fingerprint}",
+        f"Code:     {record.code_version}",
+        f"Prices:   {record.price_version or 'none'}",
+    ]
 
 
 def _step_lines(number: int, step: Step) -> list[str]:

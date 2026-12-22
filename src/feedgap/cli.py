@@ -50,12 +50,11 @@ from feedgap.shop.view import FeedView
 from feedgap.swarm.command import swarm_app
 from feedgap.synth.answer_key import AnswerKeyError, read_answer_key
 from feedgap.synth.write import DEFAULT_COUNT, DEFAULT_OUT, DEFAULT_SEED, write_catalog
-from feedgap.telemetry.logs import log_to_file
+from feedgap.telemetry.logs import LOG_FILE_NAME, log_to_file
 from feedgap.telemetry.settings import load_telemetry_settings
 from feedgap.telemetry.tracing import setup_tracing
 
 # The log file sits beside the run store, so one folder holds both.
-LOG_FILE_NAME = "feedgap.log.jsonl"
 
 app = typer.Typer(no_args_is_help=True, help="Find the product facts AI shoppers can't see.")
 config_app = typer.Typer(no_args_is_help=True, help="Inspect FeedGap's configuration.")

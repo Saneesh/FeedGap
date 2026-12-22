@@ -166,6 +166,8 @@ def run_shopper(
     reranker: Reranker | None = None,
     persona: Prompt | None = None,
     gateway: Gateway | None = None,
+    batch_id: str | None = None,
+    repeat: int | None = None,
 ) -> RunRecord:
     """Run one shopper on `mission` and return the record of the run.
 
@@ -177,8 +179,9 @@ def run_shopper(
     `embedder` and `reranker` make the shopper's `search_text` hybrid and reranked; by default it
     is keyword only. `persona`, a shopping style, is added to the system message after the
     prompt; nothing else about the run changes. Every model call goes through `gateway`; by default
-    a plain one that adds nothing. (The `*` in the signature makes every parameter after it
-    keyword-only.)
+    a plain one that adds nothing. A swarm run passes its `batch_id` and `repeat` number; the
+    repeat is part of the cache key, so each repeat makes its own calls. (The `*` in the signature
+    makes every parameter after it keyword-only.)
     """
     # A random UUID: unique without any coordination, so records from many runs never collide.
     run_id = str(uuid.uuid4())
@@ -200,8 +203,8 @@ def run_shopper(
     context = RunContext(
         runner="agent",
         persona_id=persona.id if persona else None,
-        batch_id=None,
-        repeat=None,
+        batch_id=batch_id,
+        repeat=repeat,
         merchant_id=view.merchant_id,
     )
 

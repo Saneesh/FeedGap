@@ -51,6 +51,7 @@ def refuse_model(monkeypatch: pytest.MonkeyPatch) -> None:
         raise AssertionError("this run must stop before building a model client")
 
     monkeypatch.setattr(cli, "chat_model_for", no_client)
+    monkeypatch.setattr(swarm_command, "chat_model_for", no_client)
 
 
 @pytest.mark.usefixtures("configured")

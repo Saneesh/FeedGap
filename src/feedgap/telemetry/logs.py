@@ -20,6 +20,9 @@ from typing import Any
 
 from feedgap.telemetry.settings import LogLevel
 
+# The log file every command writes, next to the run store.
+LOG_FILE_NAME = "feedgap.log.jsonl"
+
 # One logger for all of FeedGap's events. `getLogger` returns the same object for the same name,
 # wherever it is called. Without a handler, Python would print warnings and errors to the
 # terminal as a last resort; the NullHandler stops that, so events go only where a handler sends

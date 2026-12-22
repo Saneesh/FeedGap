@@ -4,6 +4,8 @@ Every check happens before the first model client is built, as in `feedgap shop`
 feed or setting never costs a model call.
 """
 
+import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -11,22 +13,38 @@ from typing import Annotated, NoReturn
 
 import typer
 
+from feedgap.catalog.product import Product
 from feedgap.config.errors import ConfigError
 from feedgap.config.model_ref import ModelRef
 from feedgap.config.roles import Role
-from feedgap.config.settings import load_settings
+from feedgap.config.settings import Settings, load_settings
 from feedgap.feed.jsonl import FeedError, import_feed
+from feedgap.gateway.build import build_gateway
+from feedgap.gateway.gateway import Gateway
 from feedgap.gateway.settings import GatewaySettings, load_gateway_settings
-from feedgap.packs.pack import load_packs
-from feedgap.personas.loader import persona_ids
+from feedgap.models.clients import chat_model_for
+from feedgap.packs.pack import CategoryPack, load_packs
+from feedgap.personas.loader import PersonaError, load_persona, persona_ids
 from feedgap.pricing.cost import total_cost
-from feedgap.pricing.prices import ModelPrice, load_shipped_prices
-from feedgap.prompts.loader import PromptError, load_prompt
-from feedgap.runs.store import DEFAULT_STORE_PATH, RunFilter, RunStore, RunStoreError
-from feedgap.shop.agent import DEFAULT_MAX_STEPS, SHOPPER_PROMPT_ID
-from feedgap.shop.missions import MissionError, load_missions
+from feedgap.pricing.prices import ModelPrice, PriceFile, load_shipped_prices
+from feedgap.prompts.loader import Prompt, PromptError, load_prompt
+from feedgap.retrieval.embeddings import Embedder
+from feedgap.retrieval.local_models import load_embedder, load_reranker
+from feedgap.retrieval.rerank import Reranker
+from feedgap.retrieval.settings import load_retrieval_settings
+from feedgap.runs.store import (
+    DEFAULT_STORE_PATH,
+    BatchRecord,
+    BatchStatus,
+    RunFilter,
+    RunStore,
+    RunStoreError,
+)
+from feedgap.shop.agent import DEFAULT_MAX_STEPS, SHOPPER_PROMPT_ID, RunRecord, run_shopper, utc_now
+from feedgap.shop.missions import Mission, MissionError, load_missions
 from feedgap.shop.view import FeedView
 from feedgap.swarm.plan import (
+    Cell,
     Plan,
     PlanError,
     choose_missions,
@@ -35,7 +53,12 @@ from feedgap.swarm.plan import (
     dry_run_estimate,
 )
 from feedgap.swarm.report import dry_run_lines
+from feedgap.swarm.runner import BatchResult, RunCell, run_batch
 from feedgap.synth.write import DEFAULT_OUT
+from feedgap.telemetry.logs import LOG_FILE_NAME, log_to_file
+from feedgap.telemetry.settings import TelemetrySettings, load_telemetry_settings
+from feedgap.telemetry.spans import SpanTelemetry
+from feedgap.telemetry.tracing import setup_tracing
 
 swarm_app = typer.Typer(help="Run many shoppers at once, as one batch within a budget.")
 
@@ -45,7 +68,17 @@ class _Setup:
     """Everything a batch needs that can be checked before any model call."""
 
     plan: Plan
+    products: tuple[Product, ...]
+    packs: Mapping[str, CategoryPack]
+    missions: Mapping[str, Mission]
+    prompt: Prompt
+    # The plan's personas, loaded; a cell with no persona has none.
+    personas: Mapping[str, Prompt]
+    settings: Settings
+    model_ref: ModelRef
     gateway_settings: GatewaySettings
+    telemetry_settings: TelemetrySettings
+    prices: PriceFile
     price: ModelPrice | None
 
 
@@ -73,6 +106,7 @@ def swarm(
     store: Annotated[Path, typer.Option("--store", help="The run store file.")] = (
         DEFAULT_STORE_PATH
     ),
+    workers: Annotated[int, typer.Option(min=1, help="Runs at the same time.")] = 4,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Print the plan and its cost; run nothing.")
     ] = False,
@@ -91,7 +125,86 @@ def swarm(
         return
     if "workflow" in setup.plan.runners:
         _fail("The workflow runner is not available yet. Use --runner agent.")
-    _fail("Only --dry-run is available yet.")
+    batch = BatchRecord(
+        batch_id=str(uuid.uuid4()),
+        started_at=utc_now(),
+        plan=setup.plan.to_mapping(),
+        run_budget=setup.gateway_settings.run_budget if setup.price else None,
+        batch_budget=setup.gateway_settings.batch_budget if setup.price else None,
+        status=BatchStatus.RUNNING,
+        cost=Decimal(0),
+    )
+    run_store = _open_store(store)
+    run_store.save_batch(batch)
+    cells = setup.plan.cells()
+    typer.echo(f"Batch {batch.batch_id}: {len(cells)} cells on {workers} workers")
+    result = _run(setup, batch, cells, run_store, workers=workers, max_steps=max_steps)
+    typer.echo(f"Batch {batch.batch_id}: {result.status.value}, {len(result.runs)} runs saved")
+
+
+def _run(
+    setup: _Setup,
+    batch: BatchRecord,
+    cells: tuple[Cell, ...],
+    store: RunStore,
+    *,
+    workers: int,
+    max_steps: int,
+) -> BatchResult:
+    """Run `cells` of `batch`, with logs and traces, sharing one gateway."""
+    # A local model loads (and, the first time, downloads) here, before any chat model call. It is
+    # read-only once loaded, so every run can share it.
+    retrieval_settings = load_retrieval_settings()
+    embedder = load_embedder(retrieval_settings)
+    reranker = load_reranker(retrieval_settings)
+    gateway = build_gateway(setup.gateway_settings)
+    tracing = setup_tracing(setup.telemetry_settings)
+    run_cell = _cell_runner(
+        setup, batch.batch_id, gateway, tracing.telemetry, embedder, reranker, max_steps
+    )
+    try:
+        with log_to_file(store.path.parent / LOG_FILE_NAME, setup.telemetry_settings.log_level):
+            return run_batch(
+                cells, run_cell, batch=batch, store=store, workers=workers, progress=typer.echo
+            )
+    finally:
+        # Send the spans still queued, waiting at most a few seconds, even if the batch raised.
+        tracing.close()
+
+
+def _cell_runner(
+    setup: _Setup,
+    batch_id: str,
+    gateway: Gateway,
+    telemetry: SpanTelemetry,
+    embedder: Embedder | None,
+    reranker: Reranker | None,
+    max_steps: int,
+) -> RunCell:
+    """The function that runs one cell, on a worker thread."""
+
+    def run_cell(cell: Cell) -> RunRecord:
+        # Each run builds its own client and its own view of the feed: the view's search index
+        # belongs to this run's thread alone.
+        model = chat_model_for(Role.PERSONA, setup.settings)
+        return run_shopper(
+            model,
+            setup.model_ref,
+            setup.prompt,
+            setup.missions[cell.mission_id],
+            FeedView.of(setup.products, setup.packs),
+            max_steps=max_steps,
+            prices=setup.prices,
+            telemetry=telemetry,
+            embedder=embedder,
+            reranker=reranker,
+            persona=setup.personas[cell.persona_id] if cell.persona_id else None,
+            gateway=gateway,
+            batch_id=batch_id,
+            repeat=cell.repeat,
+        )
+
+    return run_cell
 
 
 def _prepare(
@@ -103,9 +216,12 @@ def _prepare(
     try:
         packs = load_packs()
         known_missions = load_missions(packs=packs)
-        view = FeedView.of(import_feed(feed), packs)
+        products = import_feed(feed)
+        # Refuses a feed with several merchants, before any model call.
+        view = FeedView.of(products, packs)
         settings = load_settings()
         gateway_settings = load_gateway_settings()
+        telemetry_settings = load_telemetry_settings()
         prompt = load_prompt(prompt_id)
         plan = Plan(
             personas=choose_personas(personas, persona_ids()),
@@ -116,13 +232,27 @@ def _prepare(
             model=_model_text(settings.models[Role.PERSONA]),
             feed_fingerprint=view.fingerprint,
         )
-    except (FeedError, PromptError, MissionError, PlanError) as error:
+        personas_loaded = {p: load_persona(p) for p in plan.personas if p is not None}
+    except (FeedError, PromptError, MissionError, PlanError, PersonaError) as error:
         _fail(str(error))
     except ConfigError as error:
         _fail("\n".join(["Configuration problems:", *(f"  - {p}" for p in error.problems)]))
     model_ref = settings.models[Role.PERSONA]
-    price = load_shipped_prices().price_for(model_ref.provider, model_ref.model_id)
-    return _Setup(plan=plan, gateway_settings=gateway_settings, price=price)
+    prices = load_shipped_prices()
+    return _Setup(
+        plan=plan,
+        products=products,
+        packs=packs,
+        missions=known_missions,
+        prompt=prompt,
+        personas=personas_loaded,
+        settings=settings,
+        model_ref=model_ref,
+        gateway_settings=gateway_settings,
+        telemetry_settings=telemetry_settings,
+        prices=prices,
+        price=prices.price_for(model_ref.provider, model_ref.model_id),
+    )
 
 
 def _model_text(model: ModelRef) -> str:
@@ -136,12 +266,16 @@ def _stored_costs(store: Path, model: str) -> list[Decimal]:
     if not store.exists():
         return []
     provider, _, model_id = model.partition(":")
-    try:
-        records = RunStore.open(store).select(RunFilter(provider=provider, model=model_id))
-    except RunStoreError as error:
-        _fail(str(error))
+    records = _open_store(store).select(RunFilter(provider=provider, model=model_id))
     costs = (total_cost(step.cost for step in record.steps) for record in records)
     return [cost for cost in costs if cost is not None]
+
+
+def _open_store(path: Path) -> RunStore:
+    try:
+        return RunStore.open(path)
+    except RunStoreError as error:
+        _fail(str(error))
 
 
 def _fail(message: str) -> NoReturn:

@@ -44,8 +44,9 @@ class Problem:
 def plant(
     draft: Draft, kind: ProblemKind, pack: CategoryPack, rng: random.Random, name: str
 ) -> tuple[Draft, Problem]:
-    """Plant one problem of `kind` in field `name` of `draft`."""
-    return _PLANTERS[kind](draft, pack.field(name), rng)
+    """Plant one problem of `kind` in field `name` of `draft`, and record the field as planted."""
+    planted, problem = _PLANTERS[kind](draft, pack.field(name), rng)
+    return replace(planted, planted=(*planted.planted, name)), problem
 
 
 def field_for(kind: ProblemKind, pack: CategoryPack, rng: random.Random) -> str:

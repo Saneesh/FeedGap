@@ -12,6 +12,7 @@ from types import MappingProxyType
 
 from feedgap.catalog.product import Attribute, Product
 from feedgap.packs.pack import CategoryPack
+from feedgap.synth.phrases import phrase
 from feedgap.synth.values import number_text, quantity_text
 
 DIMENSIONS = ("width", "height", "depth")
@@ -49,6 +50,8 @@ class Draft:
     stated_by: Mapping[Source, tuple[str, ...]]
     compact: bool = False
     overrides: Mapping[tuple[Source, str], Decimal] = field(default_factory=lambda: frozen({}))
+    # The fields a problem was planted in. They get no descriptive sentence (see `phrases.py`).
+    planted: tuple[str, ...] = ()
 
     def states(self, source: Source) -> tuple[str, ...]:
         """The fields `source` states, in pack order."""
@@ -94,7 +97,7 @@ def _description(draft: Draft, pack: CategoryPack) -> str:
     names = draft.states(Source.DESCRIPTION)
     dimensions = [name for name in names if name in DIMENSIONS]
     others = [name for name in names if name not in DIMENSIONS]
-    sentences = [f"The {draft.name} is built for everyday family use."]
+    sentences = [f"The {draft.name} is built for everyday use.", *_descriptive(draft, pack)]
     if dimensions and draft.compact:
         parts = "×".join(_compact_part(draft, name) for name in dimensions)
         sentences.append(f"It fits a {parts}mm space.")
@@ -103,6 +106,16 @@ def _description(draft: Draft, pack: CategoryPack) -> str:
         sentences.append(f"Dimensions: {', '.join(stated)}.")
     sentences += [f"{_labelled(draft, pack, Source.DESCRIPTION, n, False)}." for n in others]
     return " ".join(sentences)
+
+
+def _descriptive(draft: Draft, pack: CategoryPack) -> list[str]:
+    """One sentence for each unplanted field whose true value is low or high, in pack order."""
+    sentences = (
+        phrase(draft.category, spec, draft.truth[spec.name], draft.product_id)
+        for spec in pack.fields
+        if spec.name not in draft.planted
+    )
+    return [sentence for sentence in sentences if sentence is not None]
 
 
 def _compact_part(draft: Draft, name: str) -> str:

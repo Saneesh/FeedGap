@@ -2,17 +2,22 @@
 
 `sqlite3` is Python's built-in driver for SQLite, a database that lives in a single file and needs
 no server. A run is saved as one row in `runs`, one row per step in `steps` and one row per tool
-call in `tool_calls`. Times are ISO-8601 UTC text and costs decimal text, so loading gives back
-exactly what was saved.
+call in `tool_calls`; a swarm batch is one row in `batches`. Times are ISO-8601 UTC text and costs
+decimal text, so loading gives back exactly what was saved.
+
+Format version 2 (stage 5) added the run context, the gateway's step fields and the batches. A
+version 1 file from stage 3 is upgraded in place when opened, after a backup copy.
 """
 
 import json
+import shutil
 import sqlite3
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -24,7 +29,7 @@ DEFAULT_STORE_PATH = Path("data/runs/runs.sqlite")
 
 # The layout of the tables below. A later FeedGap that changes them writes a higher number, so an
 # older FeedGap refuses that file instead of misreading it.
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -45,7 +50,14 @@ CREATE TABLE IF NOT EXISTS runs (
     started_at TEXT NOT NULL,
     outcome TEXT NOT NULL,
     pick TEXT,
-    error TEXT
+    error TEXT,
+    persona_id TEXT,
+    persona_fingerprint TEXT,
+    runner TEXT NOT NULL DEFAULT 'agent',
+    batch_id TEXT,
+    repeat INTEGER,
+    merchant_id TEXT NOT NULL DEFAULT 'demo',
+    feed_fingerprint TEXT
 );
 CREATE TABLE IF NOT EXISTS steps (
     run_id TEXT NOT NULL REFERENCES runs (run_id),
@@ -60,6 +72,9 @@ CREATE TABLE IF NOT EXISTS steps (
     reasoning_tokens INTEGER,
     cache_read_tokens INTEGER,
     cost TEXT,
+    attempts INTEGER NOT NULL DEFAULT 1,
+    rate_limit_wait_seconds REAL NOT NULL DEFAULT 0,
+    cached INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (run_id, step_number)
 );
 CREATE TABLE IF NOT EXISTS tool_calls (
@@ -72,7 +87,42 @@ CREATE TABLE IF NOT EXISTS tool_calls (
     PRIMARY KEY (run_id, step_number, call_number),
     FOREIGN KEY (run_id, step_number) REFERENCES steps (run_id, step_number)
 );
+CREATE TABLE IF NOT EXISTS batches (
+    batch_id TEXT PRIMARY KEY,
+    started_at TEXT NOT NULL,
+    plan TEXT NOT NULL,
+    run_budget TEXT,
+    batch_budget TEXT,
+    status TEXT NOT NULL,
+    cost TEXT NOT NULL
+);
 """
+
+# What turns a version 1 file into version 2. The defaults are what every stage 3 run had: the
+# agent, the demo merchant, and one uncached attempt per step with no wait. SQLite's ALTER TABLE
+# can only add a column at the end, which is why the new columns come last in `_SCHEMA` too.
+_UPGRADE_FROM_V1 = (
+    "ALTER TABLE runs ADD COLUMN persona_id TEXT",
+    "ALTER TABLE runs ADD COLUMN persona_fingerprint TEXT",
+    "ALTER TABLE runs ADD COLUMN runner TEXT NOT NULL DEFAULT 'agent'",
+    "ALTER TABLE runs ADD COLUMN batch_id TEXT",
+    "ALTER TABLE runs ADD COLUMN repeat INTEGER",
+    "ALTER TABLE runs ADD COLUMN merchant_id TEXT NOT NULL DEFAULT 'demo'",
+    "ALTER TABLE runs ADD COLUMN feed_fingerprint TEXT",
+    "ALTER TABLE steps ADD COLUMN attempts INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE steps ADD COLUMN rate_limit_wait_seconds REAL NOT NULL DEFAULT 0",
+    "ALTER TABLE steps ADD COLUMN cached INTEGER NOT NULL DEFAULT 0",
+    """CREATE TABLE batches (
+        batch_id TEXT PRIMARY KEY,
+        started_at TEXT NOT NULL,
+        plan TEXT NOT NULL,
+        run_budget TEXT,
+        batch_budget TEXT,
+        status TEXT NOT NULL,
+        cost TEXT NOT NULL
+    )""",
+    "UPDATE meta SET value = '2' WHERE key = 'format_version'",
+)
 
 
 class RunStoreError(Exception):
@@ -90,6 +140,13 @@ class StoreVersionError(RunStoreError):
         )
 
 
+class UnknownBatchError(RunStoreError):
+    """Raised when no batch with the given ID is stored."""
+
+    def __init__(self, batch_id: str) -> None:
+        super().__init__(f"No stored batch has the ID {batch_id!r}.")
+
+
 class UnknownRunError(RunStoreError):
     """Raised when no run with the given ID is stored."""
 
@@ -102,6 +159,33 @@ class DuplicateRunError(RunStoreError):
 
     def __init__(self, run_id: str) -> None:
         super().__init__(f"A run with the ID {run_id!r} is already stored; it was not replaced.")
+
+
+class BatchStatus(StrEnum):
+    """Where a swarm batch stands."""
+
+    RUNNING = "running"  # cells are still being run
+    DONE = "done"  # every cell has a saved run
+    BUDGET = "budget"  # the batch cap stopped it
+    RATE_LIMITED = "rate_limited"  # the provider's daily limit stopped it; resume later
+    STOPPED = "stopped"  # someone pressed Ctrl-C
+
+
+@dataclass(frozen=True)
+class BatchRecord:
+    """One swarm batch: its plan, its caps, where it stands and what it has cost so far.
+
+    `plan` is kept as JSON: the store doesn't need to know its shape, only the swarm does. A cap of
+    None means none was set (an unpriced model run with `--allow-unpriced`).
+    """
+
+    batch_id: str
+    started_at: datetime
+    plan: Mapping[str, Any]
+    run_budget: Decimal | None
+    batch_budget: Decimal | None
+    status: BatchStatus
+    cost: Decimal
 
 
 @dataclass(frozen=True)
@@ -133,13 +217,16 @@ class RunStore:
     def open(cls, path: Path = DEFAULT_STORE_PATH) -> "RunStore":
         """The store at `path`, creating its folder, file and tables when missing.
 
-        Fails without changing the file when it was written in another format version.
+        A version 1 file is copied to `<name>.v1.bak` and upgraded to version 2. Any other version
+        fails without changing the file.
         """
         path.parent.mkdir(parents=True, exist_ok=True)
         store = cls(path)
         with store.connect() as connection:
             found = _stored_version(connection)
-            if found is not None and found != str(FORMAT_VERSION):
+            if found == "1":
+                _upgrade_from_v1(connection, path)
+            elif found is not None and found != str(FORMAT_VERSION):
                 raise StoreVersionError(path, found)
             connection.executescript(_SCHEMA)
             with connection:
@@ -193,6 +280,59 @@ class RunStore:
             ).fetchall()
         return tuple(self.load(row["run_id"]) for row in rows)
 
+    def batch_runs(self, batch_id: str) -> tuple[RunRecord, ...]:
+        """The saved runs of batch `batch_id`, oldest first."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT run_id FROM runs WHERE batch_id = ? ORDER BY started_at, run_id",
+                (batch_id,),
+            ).fetchall()
+        return tuple(self.load(row["run_id"]) for row in rows)
+
+    def save_batch(self, batch: BatchRecord) -> None:
+        """Save a new batch. Fails, changing nothing, when its ID is stored."""
+        with self.connect() as connection, connection:
+            connection.execute(
+                "INSERT INTO batches VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    batch.batch_id,
+                    _utc_text(batch.started_at),
+                    json.dumps(dict(batch.plan), sort_keys=True),
+                    _decimal_text(batch.run_budget),
+                    _decimal_text(batch.batch_budget),
+                    batch.status.value,
+                    str(batch.cost),
+                ),
+            )
+
+    def update_batch(self, batch_id: str, status: BatchStatus, cost: Decimal) -> None:
+        """Set a stored batch's status and cost."""
+        with self.connect() as connection, connection:
+            updated = connection.execute(
+                "UPDATE batches SET status = ?, cost = ? WHERE batch_id = ?",
+                (status.value, str(cost), batch_id),
+            )
+            if updated.rowcount == 0:
+                raise UnknownBatchError(batch_id)
+
+    def load_batch(self, batch_id: str) -> BatchRecord:
+        """The stored batch with ID `batch_id`."""
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM batches WHERE batch_id = ?", (batch_id,)
+            ).fetchone()
+        if row is None:
+            raise UnknownBatchError(batch_id)
+        return BatchRecord(
+            batch_id=row["batch_id"],
+            started_at=datetime.fromisoformat(row["started_at"]),
+            plan=MappingProxyType(json.loads(row["plan"])),
+            run_budget=_decimal_or_none(row["run_budget"]),
+            batch_budget=_decimal_or_none(row["batch_budget"]),
+            status=BatchStatus(row["status"]),
+            cost=Decimal(row["cost"]),
+        )
+
     def run_ids(self) -> tuple[str, ...]:
         """Every stored run's ID, oldest first."""
         with self.connect() as connection:
@@ -231,6 +371,25 @@ def _where(run_filter: RunFilter) -> tuple[str, tuple[object, ...]]:
     return " AND ".join(conditions), tuple(values)
 
 
+def _upgrade_from_v1(connection: sqlite3.Connection, path: Path) -> None:
+    """Back the file up, then upgrade it to version 2 in one transaction."""
+    backup = path.with_name(f"{path.name}.v1.bak")
+    # `copy2` keeps the file's dates too. An existing backup is the original v1 file from an
+    # earlier attempt, so it is kept rather than overwritten.
+    if not backup.exists():
+        shutil.copy2(path, backup)
+    # Python's sqlite3 doesn't start a transaction before ALTER TABLE on its own, so it is
+    # started by hand: either every statement takes effect or none does.
+    connection.execute("BEGIN")
+    try:
+        for statement in _UPGRADE_FROM_V1:
+            connection.execute(statement)
+    except sqlite3.Error:
+        connection.rollback()
+        raise
+    connection.commit()
+
+
 def _stored_version(connection: sqlite3.Connection) -> str | None:
     """The file's format version, or None for a new file with no `meta` table yet."""
     has_meta = connection.execute(
@@ -245,7 +404,7 @@ def _stored_version(connection: sqlite3.Connection) -> str | None:
 def _insert(connection: sqlite3.Connection, record: RunRecord) -> None:
     pick = record.pick.model_dump_json() if record.pick is not None else None
     connection.execute(
-        "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             record.run_id,
             record.trace_id,
@@ -261,12 +420,19 @@ def _insert(connection: sqlite3.Connection, record: RunRecord) -> None:
             record.outcome.value,
             pick,
             record.error,
+            record.persona_id,
+            record.persona_fingerprint,
+            record.runner,
+            record.batch_id,
+            record.repeat,
+            record.merchant_id,
+            record.feed_fingerprint,
         ),
     )
     # `enumerate(..., start=1)` numbers the steps 1, 2, 3, as the trace and the report do.
     for step_number, step in enumerate(record.steps, start=1):
         connection.execute(
-            "INSERT INTO steps VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO steps VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 record.run_id,
                 step_number,
@@ -280,6 +446,9 @@ def _insert(connection: sqlite3.Connection, record: RunRecord) -> None:
                 step.reasoning_tokens,
                 step.cache_read_tokens,
                 str(step.cost) if step.cost is not None else None,
+                step.attempts,
+                step.rate_limit_wait_seconds,
+                int(step.cached),  # SQLite has no boolean type: 1 or 0
             ),
         )
         for call_number, call in enumerate(step.tool_calls, start=1):
@@ -324,15 +493,13 @@ def _record(run: sqlite3.Row, steps: list[Any], calls: list[Any]) -> RunRecord:
         steps=tuple(
             _step(step, tuple(calls_by_step.get(step["step_number"], []))) for step in steps
         ),
-        # What every run stored before stage 5 had: the agent, the demo merchant, no persona or
-        # batch, and no feed fingerprint (it wasn't recorded).
-        runner="agent",
-        persona_id=None,
-        persona_fingerprint=None,
-        batch_id=None,
-        repeat=None,
-        merchant_id="demo",
-        feed_fingerprint=None,
+        runner=run["runner"],
+        persona_id=run["persona_id"],
+        persona_fingerprint=run["persona_fingerprint"],
+        batch_id=run["batch_id"],
+        repeat=run["repeat"],
+        merchant_id=run["merchant_id"],
+        feed_fingerprint=run["feed_fingerprint"],
     )
 
 
@@ -349,10 +516,18 @@ def _step(row: sqlite3.Row, calls: tuple[ToolCallRecord, ...]) -> Step:
         reasoning_tokens=row["reasoning_tokens"],
         cache_read_tokens=row["cache_read_tokens"],
         cost=Decimal(row["cost"]) if row["cost"] is not None else None,
-        attempts=1,
-        rate_limit_wait_seconds=0.0,
-        cached=False,
+        attempts=row["attempts"],
+        rate_limit_wait_seconds=row["rate_limit_wait_seconds"],
+        cached=bool(row["cached"]),
     )
+
+
+def _decimal_text(value: Decimal | None) -> str | None:
+    return str(value) if value is not None else None
+
+
+def _decimal_or_none(text: str | None) -> Decimal | None:
+    return Decimal(text) if text is not None else None
 
 
 def _utc_text(moment: datetime) -> str:

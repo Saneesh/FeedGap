@@ -84,3 +84,20 @@ def test_four_threads_at_once_never_pass_the_request_limit() -> None:
     # In every 60-second window starting at a grant, at most 3 grants.
     for start in granted:
         assert sum(start <= moment < start + 60 for moment in granted) <= 3
+
+
+def test_a_request_that_fits_is_granted_even_when_the_clock_moves_on_between_reads() -> None:
+    # A real clock has moved on a little every time it is read. A request that fits must still be
+    # granted at once, not wait for an instant that is always just past.
+    ticks = iter(range(1_000_000))
+    slept: list[float] = []
+
+    def ticking_clock() -> float:
+        return next(ticks) * 1e-6
+
+    limiter = RateLimiter(rpm=30, tpm=8000, clock=ticking_clock, sleep=slept.append)
+
+    ticket = limiter.acquire(100)
+
+    assert ticket.wait_seconds == 0
+    assert slept == []

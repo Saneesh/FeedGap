@@ -62,7 +62,7 @@ class RateLimiter:
             with self._lock:
                 now = self._clock()
                 self._forget_before(now - WINDOW_SECONDS)
-                ready_at = self._ready_at(estimated_tokens)
+                ready_at = self._ready_at(estimated_tokens, now)
                 if ready_at <= now:
                     entry = _Entry(started=now, tokens=estimated_tokens)
                     self._window.append(entry)
@@ -82,9 +82,13 @@ class RateLimiter:
     def _forget_before(self, cutoff: float) -> None:
         self._window = [entry for entry in self._window if entry.started > cutoff]
 
-    def _ready_at(self, estimated_tokens: int) -> float:
-        """The earliest time the request fits, given the window as it is (oldest first)."""
-        times = [self._clock()]
+    def _ready_at(self, estimated_tokens: int, now: float) -> float:
+        """The earliest time the request fits, given the window as it is (oldest first).
+
+        `now` is the one clock reading of this check: reading the clock again would give a later
+        time, and a request that fits would always look as if it had to wait a moment.
+        """
+        times = [now]
         extra_requests = len(self._window) + 1 - self._rpm
         if extra_requests > 0:
             times.append(self._window[extra_requests - 1].started + WINDOW_SECONDS)

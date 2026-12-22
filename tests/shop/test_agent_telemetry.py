@@ -1,6 +1,6 @@
 """What the agent loop reports to its telemetry, checked with a fake that records each event."""
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -37,7 +37,7 @@ class RecordingModelCall:
         self.events.append(("model_call_failed", error))
 
     @contextmanager
-    def tool_call(self, call: ToolCall) -> Iterator[RecordingToolCall]:
+    def tool_call(self, call: ToolCall) -> Generator[RecordingToolCall]:
         self.events.append(("tool_call_started", call["name"]))
         yield RecordingToolCall(self.events)
 
@@ -51,7 +51,7 @@ class RecordingRun:
     @contextmanager
     def model_call(
         self, step_number: int, messages: Sequence[BaseMessage]
-    ) -> Iterator[RecordingModelCall]:
+    ) -> Generator[RecordingModelCall]:
         self.events.append(("model_call_started", step_number, len(messages)))
         yield RecordingModelCall(self.events)
         self.events.append(("model_call_ended", step_number))
@@ -67,7 +67,7 @@ class RecordingTelemetry:
     @contextmanager
     def run(
         self, run_id: str, mission: Mission, prompt: Prompt, model_ref: ModelRef
-    ) -> Iterator[RecordingRun]:
+    ) -> Generator[RecordingRun]:
         self.events.append(("run_started", mission.id, prompt.id, model_ref.model_id))
         yield RecordingRun(self.events)
         self.events.append(("run_ended",))

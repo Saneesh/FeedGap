@@ -15,6 +15,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any
@@ -25,11 +26,15 @@ from langchain_core.messages.tool import ToolCall
 from langchain_core.tools import BaseTool
 
 from feedgap.config.model_ref import ModelRef
+from feedgap.pricing.cost import call_cost
+from feedgap.pricing.prices import ModelPrice, PriceFile
 from feedgap.prompts.loader import Prompt
 from feedgap.shop.agent_tools import shopper_tools
 from feedgap.shop.missions import Mission
 from feedgap.shop.pick import Pick
 from feedgap.shop.view import FeedView
+from feedgap.telemetry.code_version import code_version as current_code_version
+from feedgap.telemetry.fingerprints import prompt_fingerprint, tools_fingerprint
 
 DEFAULT_MAX_STEPS = 8
 
@@ -66,7 +71,8 @@ class Step:
     """One model call and the tool calls it asked for.
 
     A value is None when the provider didn't report it; for a token count that is not the same as
-    0 used. `finish_reason` says why the reply ended: `tool_calls`, `stop`, or `length` when it hit
+    0 used. `cost` is in US dollars, None when the model is unpriced or a token count is
+    missing. `finish_reason` says why the reply ended: `tool_calls`, `stop`, or `length` when it hit
     the output token cap. `reply_id` is the ID on the reply message (see the design for Groq).
     """
 
@@ -80,17 +86,27 @@ class Step:
     output_tokens: int | None
     reasoning_tokens: int | None
     cache_read_tokens: int | None
+    cost: Decimal | None
 
 
 @dataclass(frozen=True)
 class RunRecord:
-    """Everything about one run: who ran, what happened at each step, and how it ended."""
+    """Everything about one run: who ran, what happened at each step, and how it ended.
+
+    The fingerprints and code version tell apart three causes of a change in behaviour: the
+    prompt text, the tools' descriptions, and the code. `price_version` names the price file the
+    costs came from; None when the run had no prices.
+    """
 
     run_id: str
     mission_id: str
     provider: str
     model: str
     prompt_id: str
+    prompt_fingerprint: str
+    tools_fingerprint: str
+    code_version: str
+    price_version: str | None
     started_at: datetime
     outcome: Outcome
     pick: Pick | None
@@ -111,21 +127,27 @@ def run_shopper(
     view: FeedView,
     *,
     max_steps: int = DEFAULT_MAX_STEPS,
+    prices: PriceFile | None = None,
     clock: Callable[[], datetime] = utc_now,
     timer: Callable[[], float] = time.perf_counter,
+    code_version: Callable[[], str] = current_code_version,
 ) -> RunRecord:
     """Run one shopper on `mission` and return the record of the run.
 
     `clock` gives the wall-clock start times; `timer` measures durations. `time.perf_counter` is a
-    monotonic timer: it never jumps when the system clock is adjusted. Tests pass fakes for both.
+    monotonic timer: it never jumps when the system clock is adjusted. Tests pass fakes for both,
+    and for `code_version`, which otherwise asks git. Each step's cost uses the model's price in
+    `prices`; without prices, or for a model the file doesn't list, costs are empty.
     (The `*` in the signature makes every parameter after it keyword-only.)
     """
     # A random UUID: unique without any coordination, so records from many runs never collide.
     run_id = str(uuid.uuid4())
     started_at = clock()
-    tools = {tool.name: tool for tool in shopper_tools(view, mission)}
+    tool_list = shopper_tools(view, mission)
+    tools = {tool.name: tool for tool in tool_list}
     # `bind_tools` returns a model that sends the tools' schemas with every request.
-    bound = model.bind_tools(list(tools.values()))
+    bound = model.bind_tools(tool_list)
+    price = prices.price_for(model_ref.provider, model_ref.model_id) if prices else None
     messages: list[BaseMessage] = [
         SystemMessage(content=prompt.text),
         HumanMessage(content=mission.request),
@@ -150,7 +172,9 @@ def run_shopper(
         messages.extend(message for message, _ in calls)
         if not calls:
             messages.append(HumanMessage(content=REMINDER))
-        steps.append(_step(reply, step_start, duration, tuple(record for _, record in calls)))
+        steps.append(
+            _step(reply, step_start, duration, tuple(record for _, record in calls), price)
+        )
         pick = _accepted_pick(reply.tool_calls, calls)
         if pick is not None:
             break
@@ -161,6 +185,10 @@ def run_shopper(
         provider=model_ref.provider,
         model=model_ref.model_id,
         prompt_id=prompt.id,
+        prompt_fingerprint=prompt_fingerprint(prompt.text),
+        tools_fingerprint=tools_fingerprint(tool_list),
+        code_version=code_version(),
+        price_version=prices.version if prices else None,
         started_at=started_at,
         outcome=Outcome.ERROR if error else _outcome(pick),
         pick=pick,
@@ -204,12 +232,19 @@ def _accepted_pick(
 
 
 def _step(
-    reply: AIMessage, started_at: datetime, duration: float, calls: tuple[ToolCallRecord, ...]
+    reply: AIMessage,
+    started_at: datetime,
+    duration: float,
+    calls: tuple[ToolCallRecord, ...],
+    price: ModelPrice | None,
 ) -> Step:
     usage = reply.usage_metadata
     output_details = usage.get("output_token_details") if usage else None
     input_details = usage.get("input_token_details") if usage else None
     finish_reason = reply.response_metadata.get("finish_reason")
+    input_tokens = usage["input_tokens"] if usage else None
+    output_tokens = usage["output_tokens"] if usage else None
+    cache_read_tokens = input_details.get("cache_read") if input_details else None
     return Step(
         reply_id=reply.id,
         started_at=started_at,
@@ -217,8 +252,14 @@ def _step(
         finish_reason=str(finish_reason) if finish_reason is not None else None,
         text=reply.text,
         tool_calls=calls,
-        input_tokens=usage["input_tokens"] if usage else None,
-        output_tokens=usage["output_tokens"] if usage else None,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
         reasoning_tokens=output_details.get("reasoning") if output_details else None,
-        cache_read_tokens=input_details.get("cache_read") if input_details else None,
+        cache_read_tokens=cache_read_tokens,
+        cost=call_cost(
+            price,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_read_tokens=cache_read_tokens,
+        ),
     )

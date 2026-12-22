@@ -21,6 +21,7 @@ def step(*calls: ToolCallRecord, text: str = "") -> Step:
         output_tokens=None,
         reasoning_tokens=None,
         cache_read_tokens=None,
+        cost=None,
     )
 
 
@@ -33,6 +34,10 @@ def record(
         provider="groq",
         model="test-model",
         prompt_id="shopper/v1",
+        prompt_fingerprint="0" * 64,
+        tools_fingerprint="1" * 64,
+        code_version="0.1.0",
+        price_version=None,
         started_at=START,
         outcome=outcome,
         pick=pick,

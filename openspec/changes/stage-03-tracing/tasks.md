@@ -26,7 +26,7 @@ connection: tests that need spans collect them in memory.
 ## 3. Fingerprints, code version and cost in the record
 
 - [x] 3.1 First failing tests: prompt texts that differ by one word have different fingerprints and identical texts equal ones; the tool fingerprint is the same for the same tools and changes when one tool's description changes; the code version is the package version, plus the short commit and `+dirty` from a fake git lookup, and the package version alone when git is unavailable. Implement the fingerprint and code version functions. Verify: the tests pass.
-- [ ] 3.2 First failing tests: a scripted run with a price gives each step the cost of its tokens and records the price file version; without a price every step's cost is empty; the record holds the prompt and tool fingerprints and the code version. Add the fields to `RunRecord` and `Step`, pass the price into `run_shopper`, and update tests that build records directly. Verify: the tests pass, including all stage 2 tests.
+- [x] 3.2 First failing tests: a scripted run with a price gives each step the cost of its tokens and records the price file version; without a price every step's cost is empty; the record holds the prompt and tool fingerprints and the code version. Add the fields to `RunRecord` and `Step`, pass the price into `run_shopper`, and update tests that build records directly. Verify: the tests pass, including all stage 2 tests.
 
 ## 4. Traces
 

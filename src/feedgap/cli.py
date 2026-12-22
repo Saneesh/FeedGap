@@ -15,8 +15,12 @@ from feedgap.packs.pack import load_packs
 from feedgap.pricing.prices import load_shipped_prices
 from feedgap.pricing.report import prices_report
 from feedgap.prompts.loader import PromptError, load_prompt
+from feedgap.retrieval.evaluate import evaluate
 from feedgap.retrieval.local_models import load_embedder, load_reranker
+from feedgap.retrieval.queries import QueryFileError, load_queries
+from feedgap.retrieval.report import retrieval_report
 from feedgap.retrieval.settings import load_retrieval_settings
+from feedgap.retrieval.truth import Truth
 from feedgap.runs.report import GroupField, parse_since, runs_report
 from feedgap.runs.store import DEFAULT_STORE_PATH, RunFilter, RunStore, RunStoreError
 from feedgap.scan.compare import compare, expected_findings, findings_of
@@ -194,6 +198,48 @@ def shop(
     # A shopper that finds nothing still answered; only a failed model call is a failed command.
     if record.outcome is Outcome.ERROR:
         raise typer.Exit(code=1)
+
+
+@app.command("retrieval")
+def retrieval(
+    feed: Annotated[Path, typer.Option(help="JSON Lines feed to search.")] = (
+        DEFAULT_OUT / "feed.jsonl"
+    ),
+    answer_key: Annotated[
+        Path, typer.Option(help="Answer key that says which products are relevant.")
+    ] = DEFAULT_OUT / "answer_key.json",
+    queries: Annotated[
+        Path | None, typer.Option(help="Query file (default: the one that ships with FeedGap).")
+    ] = None,
+    k: Annotated[int, typer.Option("--k", min=1, help="How many results each metric reads.")] = 10,
+) -> None:
+    """Measure each search method on the retrieval queries. Calls no chat model.
+
+    With FEEDGAP_EMBEDDINGS or FEEDGAP_RERANKER on, it runs the local models (downloading them
+    the first time) and measures the methods that use them too.
+    """
+    for path, name in ((feed, "feed"), (answer_key, "answer key")):
+        if not path.is_file():
+            _fail(f"There is no {name} at {path}. Run `feedgap data generate` to make one.")
+    packs = load_packs()
+    try:
+        products = import_feed(feed)
+        key = read_answer_key(answer_key)
+        loaded = load_queries(queries, packs)
+        retrieval_settings = load_retrieval_settings()
+        embedder = load_embedder(retrieval_settings)
+        reranker = load_reranker(retrieval_settings)
+    except (FeedError, AnswerKeyError, QueryFileError) as error:
+        _fail(str(error))
+    except ConfigError as error:
+        _fail("\n".join(["Configuration problems:", *(f"  - {p}" for p in error.problems)]))
+    truth = Truth.of(products, key, packs)
+    evaluation = evaluate(
+        loaded.values(), products, truth, packs, k=k, embedder=embedder, reranker=reranker
+    )
+    embedding_model = embedder.model_name if embedder else None
+    reranker_model = reranker.model_name if reranker else None
+    typer.echo("\n".join(retrieval_report(evaluation, embedding_model, reranker_model)))
 
 
 def _save(record: RunRecord, store: Path) -> bool:

@@ -88,7 +88,42 @@ def test_each_run_has_its_own_feed_view(monkeypatch: pytest.MonkeyPatch, feed: P
 
     monkeypatch.setattr(swarm_command, "run_shopper", recording_run_shopper)
 
-    result = runner.invoke(cli.app, ["swarm", "--feed", str(feed), *FOUR_CELLS])
+    result = runner.invoke(cli.app, ["swarm", "--feed", str(feed), *FOUR_CELLS, "--allow-unpriced"])
 
     assert result.exit_code == 0, result.output
     assert len({id(view) for view in views}) == 4
+
+
+def test_a_batch_on_an_unpriced_model_is_refused(
+    monkeypatch: pytest.MonkeyPatch, feed: Path
+) -> None:
+    built = model_per_cell(monkeypatch)
+
+    result = runner.invoke(cli.app, ["swarm", "--feed", str(feed), *FOUR_CELLS])
+
+    assert result.exit_code != 0
+    assert "--allow-unpriced" in result.output
+    assert "groq:test-model" in result.output
+    assert built == []
+    assert not STORE.exists()
+
+
+def test_allow_unpriced_runs_the_batch_uncapped(
+    monkeypatch: pytest.MonkeyPatch, feed: Path
+) -> None:
+    model_per_cell(monkeypatch)
+
+    result = runner.invoke(cli.app, ["swarm", "--feed", str(feed), *FOUR_CELLS, "--allow-unpriced"])
+
+    assert result.exit_code == 0, result.output
+    assert "cost unknown, uncapped" in result.stdout
+    [batch] = _batches()
+    assert batch.run_budget is None
+    assert batch.batch_budget is None
+
+
+def _batches() -> list[Any]:
+    store = RunStore.open(STORE)
+    with store.connect() as connection:
+        ids = [row[0] for row in connection.execute("SELECT batch_id FROM batches")]
+    return [store.load_batch(batch_id) for batch_id in ids]

@@ -144,7 +144,9 @@ Alternatives considered:
   and the loop ends the run `budget` with its steps.
 - **Batch cap** (`FEEDGAP_BATCH_BUDGET`, default $0.50). The swarm reserves one run cap for each
   running cell. It starts a cell only if spent + reserved + one run cap ≤ the batch cap, so the batch
-  can't pass its cap even with every worker busy.
+  can't pass its cap even with every worker busy. When a cell can't start, the scheduler waits for a running cell to
+  finish (its reservation becomes its real, lower cost) and checks again. The batch ends `budget`
+  when a cell can't start with no cell running.
 - **An unpriced model** can't be capped. The header and the dry run say "cost unknown, uncapped", and
   the swarm refuses to start a batch on an unpriced model unless `--allow-unpriced` is given.
 

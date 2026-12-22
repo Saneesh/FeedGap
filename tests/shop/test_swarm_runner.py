@@ -172,3 +172,72 @@ def test_a_batch_run_records_its_batch_and_repeat_and_the_gateway_sees_the_repea
 
     assert record.batch_id == BATCH_ID
     assert record.repeat == 3
+
+
+def costly_cell(view: FeedView) -> RunCell:
+    """Each cell's run costs $0.015: 10,000 input and 5,000 output tokens at $0.50 and $2.00."""
+
+    def run_cell(cell: Cell) -> RunRecord:
+        reply = tool_reply(PICK, input_tokens=10_000, output_tokens=5_000)
+        return run_shopper(
+            ScriptedChatModel(replies=[reply]),
+            MODEL,
+            PROMPT,
+            MISSION,
+            view,
+            prices=PRICES,
+            clock=fake_clock(),
+            timer=fake_timer(),
+            batch_id=BATCH_ID,
+            repeat=cell.repeat,
+        )
+
+    return run_cell
+
+
+def test_the_batch_never_passes_its_cap_and_ends_budget(view: FeedView, tmp_path: Path) -> None:
+    store = open_store(tmp_path)
+    started: list[int] = []
+    run = costly_cell(view)
+
+    def run_cell(cell: Cell) -> RunRecord:
+        started.append(cell.repeat)
+        return run(cell)
+
+    result = run_batch(
+        cells(6),
+        run_cell,
+        batch=batch(),
+        store=store,
+        workers=2,
+        progress=lambda line: None,
+        run_cap=Decimal("0.02"),
+        batch_cap=Decimal("0.05"),
+    )
+
+    assert result.status is BatchStatus.BUDGET
+    assert result.cost <= Decimal("0.05")
+    # Two start at once (2 × $0.02 reserved). The third starts once both have cost $0.03 in all;
+    # after it, $0.045 + one $0.02 reservation would pass the cap, with nothing left running.
+    assert len(started) == 3
+    assert result.cost == Decimal("0.045")
+    assert len(store.batch_runs(BATCH_ID)) == 3
+    stored = store.load_batch(BATCH_ID)
+    assert stored.status is BatchStatus.BUDGET
+    assert stored.cost == Decimal("0.045")
+
+
+def test_a_batch_without_caps_runs_every_cell(view: FeedView, tmp_path: Path) -> None:
+    result = run_batch(
+        cells(4),
+        costly_cell(view),
+        batch=batch(),
+        store=open_store(tmp_path),
+        workers=2,
+        progress=lambda line: None,
+        run_cap=None,
+        batch_cap=None,
+    )
+
+    assert result.status is BatchStatus.DONE
+    assert len(result.runs) == 4

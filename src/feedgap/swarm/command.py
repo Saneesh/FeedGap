@@ -107,6 +107,10 @@ def swarm(
         DEFAULT_STORE_PATH
     ),
     workers: Annotated[int, typer.Option(min=1, help="Runs at the same time.")] = 4,
+    allow_unpriced: Annotated[
+        bool,
+        typer.Option("--allow-unpriced", help="Run a model with no price, with no cost cap."),
+    ] = False,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Print the plan and its cost; run nothing.")
     ] = False,
@@ -125,6 +129,11 @@ def swarm(
         return
     if "workflow" in setup.plan.runners:
         _fail("The workflow runner is not available yet. Use --runner agent.")
+    if setup.price is None and not allow_unpriced:
+        _fail(
+            f"The model {setup.plan.model} has no price, so its cost can't be known or capped. "
+            "Give --allow-unpriced to run the batch uncapped."
+        )
     batch = BatchRecord(
         batch_id=str(uuid.uuid4()),
         started_at=utc_now(),
@@ -138,6 +147,7 @@ def swarm(
     run_store.save_batch(batch)
     cells = setup.plan.cells()
     typer.echo(f"Batch {batch.batch_id}: {len(cells)} cells on {workers} workers")
+    typer.echo(f"Caps:  {_caps_text(batch)}")
     result = _run(setup, batch, cells, run_store, workers=workers, max_steps=max_steps)
     typer.echo(f"Batch {batch.batch_id}: {result.status.value}, {len(result.runs)} runs saved")
 
@@ -165,7 +175,14 @@ def _run(
     try:
         with log_to_file(store.path.parent / LOG_FILE_NAME, setup.telemetry_settings.log_level):
             return run_batch(
-                cells, run_cell, batch=batch, store=store, workers=workers, progress=typer.echo
+                cells,
+                run_cell,
+                batch=batch,
+                store=store,
+                workers=workers,
+                progress=typer.echo,
+                run_cap=batch.run_budget,
+                batch_cap=batch.batch_budget,
             )
     finally:
         # Send the spans still queued, waiting at most a few seconds, even if the batch raised.
@@ -253,6 +270,12 @@ def _prepare(
         prices=prices,
         price=prices.price_for(model_ref.provider, model_ref.model_id),
     )
+
+
+def _caps_text(batch: BatchRecord) -> str:
+    if batch.run_budget is None or batch.batch_budget is None:
+        return "cost unknown, uncapped"
+    return f"${batch.run_budget} per run, ${batch.batch_budget} per batch"
 
 
 def _model_text(model: ModelRef) -> str:

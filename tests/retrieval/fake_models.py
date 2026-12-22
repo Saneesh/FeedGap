@@ -28,3 +28,18 @@ class FakeEmbedder:
     def embed_query(self, text: str) -> Vector:
         self.queries.append(text)
         return self._vector(text)
+
+
+class FakeReranker:
+    """Scores each text by the first key it contains (0 for none), and records every call."""
+
+    def __init__(self, scores: Mapping[str, float], model_name: str = "fake/reranker") -> None:
+        self.table = dict(scores)
+        self.model_name = model_name
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def scores(self, query: str, texts: Sequence[str]) -> tuple[float, ...]:
+        self.calls.append((query, list(texts)))
+        return tuple(
+            next((score for key, score in self.table.items() if key in text), 0.0) for text in texts
+        )

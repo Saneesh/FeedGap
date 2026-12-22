@@ -41,7 +41,12 @@ class Embedder(Protocol):
 
 def listing_text(product: Product) -> str:
     """The text a listing is searched by: title, bullet points and description, one per line."""
-    return "\n".join([product.title, *product.bullets, product.description])
+    return join_listing(product.title, "\n".join(product.bullets), product.description)
+
+
+def join_listing(title: str, bullets: str, description: str) -> str:
+    """The parts of a listing that aren't empty, one per line: the one definition of its text."""
+    return "\n".join(part for part in (title, bullets, description) if part)
 
 
 @dataclass(frozen=True)

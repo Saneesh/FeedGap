@@ -1,4 +1,4 @@
-"""The adapters for fastembed, the only module that imports it.
+"""The adapters for fastembed's embedder and reranker; the only module that imports fastembed.
 
 fastembed (from Qdrant, Apache-2.0) runs small embedding and reranking models on the CPU with ONNX
 Runtime, without PyTorch. It is an optional extra (`uv sync --extra embeddings`), so it is imported
@@ -13,6 +13,7 @@ from typing import cast
 
 from feedgap.config.errors import ConfigError
 from feedgap.retrieval.embeddings import Embedder, Vector
+from feedgap.retrieval.rerank import Reranker
 from feedgap.retrieval.settings import RetrievalSettings
 
 _INSTALL = "uv sync --extra embeddings"
@@ -41,6 +42,32 @@ class FastEmbedder:
         """The vector of one query."""
         (array,) = self._model.query_embed(text)
         return _plain(array.tolist())
+
+
+class FastReranker:
+    """A `Reranker` backed by a fastembed cross-encoder, downloaded on first use into `cache`."""
+
+    def __init__(self, model_name: str, cache: Path) -> None:
+        try:
+            from fastembed.rerank.cross_encoder import TextCrossEncoder
+        except ImportError as error:
+            raise ConfigError(
+                f"FEEDGAP_RERANKER is on, but fastembed is not installed. Run `{_INSTALL}`, "
+                "or set FEEDGAP_RERANKER=off."
+            ) from error
+        self.model_name = model_name
+        self._model = TextCrossEncoder(model_name=model_name, cache_dir=str(cache))
+
+    def scores(self, query: str, texts: Sequence[str]) -> tuple[float, ...]:
+        """One relevance score per text, in order: higher is a better match for `query`."""
+        return tuple(float(score) for score in self._model.rerank(query, texts))
+
+
+def load_reranker(settings: RetrievalSettings) -> Reranker | None:
+    """The configured reranker, or None when the reranker is off."""
+    if not settings.reranker:
+        return None
+    return FastReranker(settings.reranker_model, settings.model_cache)
 
 
 def load_embedder(settings: RetrievalSettings) -> Embedder | None:

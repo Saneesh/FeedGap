@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from feedgap.catalog.product import Product
 from feedgap.packs.pack import CategoryPack
 from feedgap.packs.units import convert
+from feedgap.retrieval.embeddings import join_listing
 from feedgap.scan.gaps import scan_gaps
 from feedgap.shop.filters import Filter
 
@@ -135,6 +136,16 @@ class ProductIndex:
         sql.append("ORDER BY product_id")
         rows = self.connection.execute(" ".join(sql), params).fetchall()
         return tuple(row[0] for row in rows)
+
+    def listing_text(self, product_id: str) -> str:
+        """A product's listing text (title, bullets, description), as keyword search sees it."""
+        row = self.connection.execute(
+            "SELECT title, bullets, description FROM listing_text WHERE product_id = ?",
+            (product_id,),
+        ).fetchone()
+        if row is None:
+            raise KeyError(product_id)
+        return join_listing(row[0], row[1], row[2])
 
     def keyword_ids(self, query: str, category: str | None = None) -> tuple[str, ...]:
         """The IDs of products whose listing text contains any word of `query`, best match first.

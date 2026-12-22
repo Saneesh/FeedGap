@@ -40,6 +40,10 @@ checked in the package: `openinference.span.kind` (`AGENT`, `LLM`, `TOOL`), `llm
 - Sampling, trimming or batching spans for hundreds of runs (stage 5 measures first).
 - A dashboard. The report is text; Phoenix is the visual tool for single runs.
 - Changing what the shopper does. This stage only observes it.
+- Time to first token. Replies aren't streamed, so only the whole call's duration is known; "a first
+  token within 2 minutes" becomes "a model call of at least 2 minutes" (`--min-call-seconds`).
+  Measuring it would mean streaming replies, a change to the model client and the agent loop.
+  Cache-write tokens are left out too: Groq doesn't report them.
 
 ## Decisions
 

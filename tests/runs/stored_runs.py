@@ -32,6 +32,9 @@ def a_step(*calls: ToolCallRecord, **fields: Any) -> Step:
         reasoning_tokens=None,
         cache_read_tokens=None,
         cost=None,
+        attempts=1,
+        rate_limit_wait_seconds=0.0,
+        cached=False,
     )
     return replace(step, **fields)
 
@@ -53,6 +56,13 @@ def a_run(*steps: Step, **fields: Any) -> RunRecord:
         pick=None,
         error=None,
         steps=steps,
+        runner="agent",
+        persona_id=None,
+        persona_fingerprint=None,
+        batch_id=None,
+        repeat=None,
+        merchant_id="demo",
+        feed_fingerprint=None,
     )
     return replace(record, **fields)
 

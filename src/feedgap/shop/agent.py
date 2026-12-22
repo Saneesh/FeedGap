@@ -90,6 +90,12 @@ class Step:
     reasoning_tokens: int | None
     cache_read_tokens: int | None
     cost: Decimal | None
+    # Filled in by the model gateway from stage 5: how many times the call was sent (1 when it
+    # worked first time, 0 when the reply came from the cache), how long it waited for the rate
+    # limit, and whether the reply came from the response cache.
+    attempts: int
+    rate_limit_wait_seconds: float
+    cached: bool
 
 
 @dataclass(frozen=True)
@@ -100,6 +106,11 @@ class RunRecord:
     prompt text, the tools' descriptions, and the code. `price_version` names the price file the
     costs came from; None when the run had no prices. `trace_id` links the record to its trace;
     None when the run had no telemetry.
+
+    The run context says which slice of a comparison the run belongs to. `runner` is `agent` or
+    `workflow`; the persona fields are None without a persona; `batch_id` and `repeat` are None
+    outside a swarm batch. `merchant_id` and `feed_fingerprint` identify the feed searched;
+    `feed_fingerprint` is None only for runs stored before stage 5, which didn't record it.
     """
 
     run_id: str
@@ -117,6 +128,13 @@ class RunRecord:
     pick: Pick | None
     error: str | None
     steps: tuple[Step, ...]
+    runner: str
+    persona_id: str | None
+    persona_fingerprint: str | None
+    batch_id: str | None
+    repeat: int | None
+    merchant_id: str
+    feed_fingerprint: str | None
 
 
 def utc_now() -> datetime:
@@ -209,6 +227,13 @@ def run_shopper(
             pick=pick,
             error=error,
             steps=tuple(steps),
+            runner="agent",
+            persona_id=None,
+            persona_fingerprint=None,
+            batch_id=None,
+            repeat=None,
+            merchant_id=view.merchant_id,
+            feed_fingerprint=view.fingerprint,
         )
         run_telemetry.finished(record)
     return record
@@ -289,4 +314,8 @@ def _step(
             output_tokens=output_tokens,
             cache_read_tokens=cache_read_tokens,
         ),
+        # One attempt, no wait, not cached, until the gateway (task group 4) reports them.
+        attempts=1,
+        rate_limit_wait_seconds=0.0,
+        cached=False,
     )

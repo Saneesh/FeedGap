@@ -324,6 +324,15 @@ def _record(run: sqlite3.Row, steps: list[Any], calls: list[Any]) -> RunRecord:
         steps=tuple(
             _step(step, tuple(calls_by_step.get(step["step_number"], []))) for step in steps
         ),
+        # What every run stored before stage 5 had: the agent, the demo merchant, no persona or
+        # batch, and no feed fingerprint (it wasn't recorded).
+        runner="agent",
+        persona_id=None,
+        persona_fingerprint=None,
+        batch_id=None,
+        repeat=None,
+        merchant_id="demo",
+        feed_fingerprint=None,
     )
 
 
@@ -340,6 +349,9 @@ def _step(row: sqlite3.Row, calls: tuple[ToolCallRecord, ...]) -> Step:
         reasoning_tokens=row["reasoning_tokens"],
         cache_read_tokens=row["cache_read_tokens"],
         cost=Decimal(row["cost"]) if row["cost"] is not None else None,
+        attempts=1,
+        rate_limit_wait_seconds=0.0,
+        cached=False,
     )
 
 

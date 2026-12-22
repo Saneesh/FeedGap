@@ -12,8 +12,10 @@ from scripted_model import ScriptedChatModel, tool_reply
 from typer.testing import CliRunner
 
 from feedgap import cli
+from feedgap.catalog.product import Product
 from feedgap.config.roles import Role
 from feedgap.config.settings import Settings
+from feedgap.feed.jsonl import export_feed
 
 runner = CliRunner()
 
@@ -169,3 +171,24 @@ def test_no_pick_exits_0(monkeypatch: pytest.MonkeyPatch, feed: Path) -> None:
 
     assert result.exit_code == 0, result.output
     assert "Outcome:  no_pick" in result.stdout
+
+
+@pytest.mark.usefixtures("configured")
+def test_a_feed_with_two_merchants_fails_before_any_model_is_built(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    refuse_model(monkeypatch)
+    mixed = tmp_path / "mixed.jsonl"
+    export_feed(
+        (
+            Product(product_id="DW-001", category="dishwasher", title="One"),
+            Product(merchant_id="acme", product_id="DW-002", category="dishwasher", title="Two"),
+        ),
+        mixed,
+    )
+
+    result = runner.invoke(cli.app, ["shop", MISSION, "--feed", str(mixed)])
+
+    assert result.exit_code != 0
+    assert "acme" in result.output
+    assert "demo" in result.output

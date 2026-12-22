@@ -156,6 +156,8 @@ def shop(
         _fail(f"There is no feed at {feed}. Run `feedgap data generate` to make one.")
     try:
         products = import_feed(feed)
+        # Refuses a feed with several merchants, before any model call.
+        view = FeedView.of(products, packs)
         settings = load_settings()
         telemetry_settings = load_telemetry_settings()
         prompt = load_prompt(prompt_id)
@@ -180,7 +182,7 @@ def shop(
                 model_ref,
                 prompt,
                 mission,
-                FeedView.of(products, packs),
+                view,
                 max_steps=max_steps,
                 prices=load_shipped_prices(),
                 telemetry=tracing.telemetry,

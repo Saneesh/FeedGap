@@ -22,6 +22,9 @@ def step(*calls: ToolCallRecord, text: str = "") -> Step:
         reasoning_tokens=None,
         cache_read_tokens=None,
         cost=None,
+        attempts=1,
+        rate_limit_wait_seconds=0.0,
+        cached=False,
     )
 
 
@@ -44,6 +47,13 @@ def record(
         pick=pick,
         error=error,
         steps=steps,
+        runner="agent",
+        persona_id=None,
+        persona_fingerprint=None,
+        batch_id=None,
+        repeat=None,
+        merchant_id="demo",
+        feed_fingerprint=None,
     )
 
 

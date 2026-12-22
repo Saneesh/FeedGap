@@ -1,5 +1,6 @@
 """The cost in US dollars of one model call, from its token counts and the model's price."""
 
+from collections.abc import Iterable
 from decimal import Decimal
 
 from feedgap.pricing.prices import ModelPrice
@@ -27,3 +28,18 @@ def call_cost(
         (input_tokens - cached) * price.input + cached * cached_price + output_tokens * price.output
     )
     return total / TOKENS_PER_PRICE_UNIT
+
+
+def total_cost(costs: Iterable[Decimal | None]) -> Decimal | None:
+    """The sum of step costs, or None when there are none or any one is unknown."""
+    known = list(costs)
+    if not known or any(cost is None for cost in known):
+        return None
+    return sum((cost for cost in known if cost is not None), Decimal(0))
+
+
+def decimal_text(value: Decimal) -> str:
+    """A cost as plain decimal text, such as "0.00047": no trailing zeros and no exponent."""
+    # `normalize` drops trailing zeros (0.0004700 → 0.00047) but may switch to an exponent
+    # (1E-7); format "f" always writes plain digits.
+    return format(value.normalize(), "f")

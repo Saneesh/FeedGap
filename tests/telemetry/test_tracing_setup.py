@@ -1,8 +1,10 @@
 """Tracing setup: an exporter only when tracing is on, and a run that never waits on Phoenix."""
 
+import json
 import socket
 import time
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -11,6 +13,7 @@ from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from feedgap.telemetry.logs import log_to_file
 from feedgap.telemetry.settings import TelemetrySettings
 from feedgap.telemetry.tracing import PROJECT_NAME, Tracing, setup_tracing
 
@@ -119,3 +122,19 @@ def test_close_returns_within_its_limit_when_the_export_hangs() -> None:
 
 def test_the_default_close_limit_is_five_seconds() -> None:
     assert Tracing.DEFAULT_CLOSE_LIMIT == 5.0
+
+
+def test_default_warning_also_logs_trace_export_failed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log = tmp_path / "feedgap.log.jsonl"
+    with log_to_file(log, "info"):
+        tracing = setup_tracing(ON, exporter=FailingExporter())
+        _emit_spans(tracing)
+        tracing.close()
+
+    lines = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert [line["event"] for line in lines] == ["trace_export_failed"]
+    assert lines[0]["level"] == "warning"
+    assert lines[0]["endpoint"] == ON.traces_endpoint
+    assert ON.traces_endpoint in capsys.readouterr().err

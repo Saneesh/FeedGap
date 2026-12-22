@@ -14,10 +14,16 @@ The tree for one run:
 
 A tool span starts after its model call's span has ended, so its parent is set explicitly rather
 than taken from the "current" span.
+
+The same calls write the run's log lines (see `logs.py`), so a span and its log line always come
+from one place and agree.
 """
 
-from collections.abc import Generator, Sequence
+import logging
+from collections.abc import Generator, Iterable, Sequence
 from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass
+from decimal import Decimal
 
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.messages.tool import ToolCall
@@ -26,6 +32,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Span, Status, StatusCode, Tracer
 
 from feedgap.config.model_ref import ModelRef
+from feedgap.pricing.cost import decimal_text, total_cost
 from feedgap.prompts.loader import Prompt
 from feedgap.shop.agent import RunRecord, Step, ToolCallRecord
 from feedgap.shop.missions import Mission
@@ -36,15 +43,36 @@ from feedgap.telemetry.attributes import (
     step_attributes,
     to_json,
 )
+from feedgap.telemetry.logs import log_event
 
 KIND = SpanAttributes.OPENINFERENCE_SPAN_KIND
 
 
+@dataclass(frozen=True)
+class _RunIds:
+    """What every log line of a run carries."""
+
+    run_id: str
+    trace_id: str
+
+    def log(self, level: int, event: str, **fields: object) -> None:
+        log_event(level, event, run_id=self.run_id, trace_id=self.trace_id, **fields)
+
+
 class _ToolCallSpan:
-    def __init__(self, span: Span) -> None:
+    def __init__(self, span: Span, ids: _RunIds, step_number: int) -> None:
         self._span = span
+        self._ids = ids
+        self._step_number = step_number
 
     def finished(self, record: ToolCallRecord, *, is_error: bool) -> None:
+        self._ids.log(
+            logging.INFO,
+            "tool_call_finished",
+            step=self._step_number,
+            tool=record.name,
+            is_error=is_error,
+        )
         self._span.set_attribute(SpanAttributes.OUTPUT_VALUE, record.result)
         self._span.set_attribute(SpanAttributes.OUTPUT_MIME_TYPE, "application/json")
         if is_error:
@@ -52,17 +80,31 @@ class _ToolCallSpan:
 
 
 class _ModelCallSpan:
-    def __init__(self, tracer: Tracer, span: Span, step_number: int) -> None:
+    def __init__(self, tracer: Tracer, span: Span, ids: _RunIds, step_number: int) -> None:
         self._tracer = tracer
         self._span = span
+        self._ids = ids
         self._step_number = step_number
 
     def replied(self, reply: AIMessage, step: Step) -> None:
         self._span.set_attributes(messages_attributes(SpanAttributes.LLM_OUTPUT_MESSAGES, [reply]))
         self._span.set_attributes(step_attributes(self._step_number, step))
+        self._ids.log(
+            logging.INFO,
+            "model_call_finished",
+            step=self._step_number,
+            duration_seconds=step.duration_seconds,
+            finish_reason=step.finish_reason,
+            input_tokens=step.input_tokens,
+            output_tokens=step.output_tokens,
+            reasoning_tokens=step.reasoning_tokens,
+            cache_read_tokens=step.cache_read_tokens,
+            cost=_cost_text(step.cost),
+        )
 
     def failed(self, error: str) -> None:
         self._span.set_status(Status(StatusCode.ERROR, error))
+        self._ids.log(logging.ERROR, "model_call_failed", step=self._step_number, error=error)
 
     @contextmanager
     def tool_call(self, call: ToolCall) -> Generator[ToolCallTelemetry]:
@@ -76,20 +118,22 @@ class _ModelCallSpan:
         with self._tracer.start_as_current_span(
             call["name"], context=parent, attributes=attributes
         ) as span:
-            yield _ToolCallSpan(span)
+            yield _ToolCallSpan(span, self._ids, self._step_number)
 
 
 class _RunSpan:
-    def __init__(self, tracer: Tracer, span: Span, prompt: Prompt, model_ref: ModelRef) -> None:
+    def __init__(
+        self, tracer: Tracer, span: Span, ids: _RunIds, prompt: Prompt, model_ref: ModelRef
+    ) -> None:
         self._tracer = tracer
         self._span = span
+        self._ids = ids
         self._prompt = prompt
         self._model_ref = model_ref
 
     @property
     def trace_id(self) -> str | None:
-        # Trace IDs are 128-bit numbers; the usual text form is 32 hex digits, as Phoenix shows.
-        return format(self._span.get_span_context().trace_id, "032x")
+        return self._ids.trace_id
 
     @contextmanager
     def _model_call(
@@ -106,7 +150,7 @@ class _RunSpan:
         with self._tracer.start_as_current_span(
             "model_call", context=parent, attributes=attributes
         ) as span:
-            yield _ModelCallSpan(self._tracer, span, step_number)
+            yield _ModelCallSpan(self._tracer, span, self._ids, step_number)
 
     def model_call(
         self, step_number: int, messages: Sequence[BaseMessage]
@@ -126,6 +170,16 @@ class _RunSpan:
             self._span.set_attribute(SpanAttributes.OUTPUT_MIME_TYPE, "application/json")
         if record.error is not None:
             self._span.set_status(Status(StatusCode.ERROR, record.error))
+        self._ids.log(
+            logging.INFO,
+            "run_finished",
+            outcome=record.outcome.value,
+            steps=len(record.steps),
+            input_tokens=_sum(step.input_tokens for step in record.steps),
+            output_tokens=_sum(step.output_tokens for step in record.steps),
+            reasoning_tokens=_sum(step.reasoning_tokens for step in record.steps),
+            cost=_cost_text(total_cost(step.cost for step in record.steps)),
+        )
 
 
 class SpanTelemetry:
@@ -143,9 +197,31 @@ class SpanTelemetry:
             SpanAttributes.INPUT_VALUE: mission.request,
         }
         with self._tracer.start_as_current_span("shopper_run", attributes=attributes) as span:
-            yield _RunSpan(self._tracer, span, prompt, model_ref)
+            # Trace IDs are 128-bit numbers; the usual text form is 32 hex digits, as Phoenix
+            # shows them.
+            ids = _RunIds(run_id, format(span.get_span_context().trace_id, "032x"))
+            ids.log(
+                logging.INFO,
+                "run_started",
+                mission_id=mission.id,
+                prompt_id=prompt.id,
+                provider=model_ref.provider,
+                model=model_ref.model_id,
+            )
+            yield _RunSpan(self._tracer, span, ids, prompt, model_ref)
 
     def run(
         self, run_id: str, mission: Mission, prompt: Prompt, model_ref: ModelRef
     ) -> AbstractContextManager[RunTelemetry]:
         return self._run(run_id, mission, prompt, model_ref)
+
+
+def _cost_text(cost: Decimal | None) -> str | None:
+    # As text, so the log keeps the exact decimal rather than a rounded float.
+    return None if cost is None else decimal_text(cost)
+
+
+def _sum(counts: Iterable[int | None]) -> int | None:
+    """The sum of the counts that were reported; None when none were."""
+    known = [count for count in counts if count is not None]
+    return sum(known) if known else None

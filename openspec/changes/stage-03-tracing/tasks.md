@@ -37,7 +37,7 @@ connection: tests that need spans collect them in memory.
 
 ## 5. Logs
 
-- [ ] 5.1 First failing tests: the formatter writes one JSON object per line with UTC time, level, event, run ID and trace ID and the event's fields; a search, read and pick run logs `run_started`, three `model_call_finished` and three `tool_call_finished`, then `run_finished` with outcome, steps, tokens and cost; a failed model call logs `model_call_failed` at level error; at level `warning` a clean run logs nothing; a configured API key never appears in a line. Implement the formatter, the events (from the same telemetry as the spans) and the file handler setup. Verify: the tests pass.
+- [x] 5.1 First failing tests: the formatter writes one JSON object per line with UTC time, level, event, run ID and trace ID and the event's fields; a search, read and pick run logs `run_started`, three `model_call_finished` and three `tool_call_finished`, then `run_finished` with outcome, steps, tokens and cost; a failed model call logs `model_call_failed` at level error; at level `warning` a clean run logs nothing; a configured API key never appears in a line. Implement the formatter, the events (from the same telemetry as the spans) and the file handler setup. Verify: the tests pass.
 
 ## 6. Run store
 

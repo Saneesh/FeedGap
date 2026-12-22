@@ -13,6 +13,7 @@ import sys
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import ClassVar
 
 from openinference.semconv.resource import ResourceAttributes
@@ -21,6 +22,7 @@ from opentelemetry.sdk.resources import SERVICE_NAME, Resource
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 
+from feedgap.telemetry.logs import log_event
 from feedgap.telemetry.settings import TelemetrySettings
 from feedgap.telemetry.spans import SpanTelemetry
 
@@ -29,8 +31,17 @@ EXPORT_TIMEOUT_SECONDS = 5.0
 START_PHOENIX = "uvx --from arize-phoenix phoenix serve"
 
 
-def _warn_on_stderr(message: str) -> None:
+def _warn_on_stderr(message: str, *, endpoint: str) -> None:
+    # The terminal shows the warning; the log keeps it, with the endpoint, as `trace_export_failed`.
     print(f"Warning: {message}", file=sys.stderr)
+    log_event(
+        logging.WARNING,
+        "trace_export_failed",
+        run_id=None,
+        trace_id=None,
+        endpoint=endpoint,
+        message=message,
+    )
 
 
 class WarnOnceExporter(SpanExporter):
@@ -92,11 +103,15 @@ def setup_tracing(
     settings: TelemetrySettings,
     *,
     exporter: SpanExporter | None = None,
-    warn: Callable[[str], None] = _warn_on_stderr,
+    warn: Callable[[str], None] | None = None,
     close_limit: float = Tracing.DEFAULT_CLOSE_LIMIT,
     max_batch_size: int = 512,
 ) -> Tracing:
-    """Tracing as `settings` say. Tests pass `exporter` to collect spans instead of sending them."""
+    """Tracing as `settings` say. Tests pass `exporter` to collect spans instead of sending them.
+
+    `warn` receives the one warning for failed exports; by default it goes to the terminal and the
+    log.
+    """
     # The resource describes who sent the spans; Phoenix files them under the project name.
     resource = Resource.create(
         {SERVICE_NAME: PROJECT_NAME, ResourceAttributes.PROJECT_NAME: PROJECT_NAME}
@@ -108,7 +123,9 @@ def setup_tracing(
     inner = exporter or OTLPSpanExporter(
         endpoint=settings.traces_endpoint, timeout=EXPORT_TIMEOUT_SECONDS
     )
-    wrapped = WarnOnceExporter(inner, settings.traces_endpoint, warn)
+    # `partial` fills in the endpoint, giving a function that takes just the message.
+    notify = warn or partial(_warn_on_stderr, endpoint=settings.traces_endpoint)
+    wrapped = WarnOnceExporter(inner, settings.traces_endpoint, notify)
     batches = BatchSpanProcessor(wrapped, max_export_batch_size=max_batch_size)
     provider.add_span_processor(batches)
     return Tracing(provider=provider, exporter=wrapped, close_limit=close_limit)

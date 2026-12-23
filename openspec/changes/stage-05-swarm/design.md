@@ -230,7 +230,10 @@ flowchart LR
 ```
 
 - **plan** binds one tool, `make_plan` (the category, filters in the `Filter` shape, and search
-  words), with `tool_choice` forcing it.
+  words), with `tool_choice` forcing it. Its message gives the request and each category's fields,
+  from the same `list_fields` function the agent's tool calls, since the plan step has no other way
+  to learn the field names. A plan the tool rejects (an unknown category or field) is searched by
+  its words alone, in its category when that is known.
 - **search** runs `search_products`, and if it matches fewer than 3 products, `search_text` with the
   words. It keeps at most 5 candidates, filter matches first.
 - **read** runs `get_product` for each candidate.

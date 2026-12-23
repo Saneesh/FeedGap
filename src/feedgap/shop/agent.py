@@ -254,16 +254,16 @@ def run_shopper(
                         raise
                     break
                 reply = result.reply
-                step = _step(result, step_start, timer() - before)
+                step = step_of(result, step_start, timer() - before)
                 call_telemetry.replied(reply, step)
             messages.append(reply)
-            calls = tuple(_run_tool(tools, call, call_telemetry) for call in reply.tool_calls)
+            calls = tuple(run_tool(tools, call, call_telemetry) for call in reply.tool_calls)
             messages.extend(message for message, _ in calls)
             if not calls:
                 messages.append(HumanMessage(content=REMINDER))
             # `replace` returns a copy of the frozen step with its tool calls filled in.
             steps.append(replace(step, tool_calls=tuple(record for _, record in calls)))
-            pick = _accepted_pick(reply.tool_calls, calls)
+            pick = accepted_pick(reply.tool_calls, calls)
             if pick is not None:
                 break
 
@@ -279,7 +279,7 @@ def run_shopper(
             code_version=code_version(),
             price_version=prices.version if prices else None,
             started_at=started_at,
-            outcome=_final_outcome(pick, error=error, budget_stop=budget_stop),
+            outcome=final_outcome(pick, error=error, budget_stop=budget_stop),
             pick=pick,
             error=error or budget_stop,
             steps=tuple(steps),
@@ -306,7 +306,7 @@ def system_text(prompt: Prompt, persona: Prompt | None) -> str:
     return f"{prompt.text}\n\n{PERSONA_HEADING}\n\n{persona.text}"
 
 
-def _final_outcome(pick: Pick | None, *, error: str | None, budget_stop: str | None) -> Outcome:
+def final_outcome(pick: Pick | None, *, error: str | None, budget_stop: str | None) -> Outcome:
     """How the run ended: an error or a budget stop first, else what the shopper did."""
     if error:
         return Outcome.ERROR
@@ -321,7 +321,7 @@ def _outcome(pick: Pick | None) -> Outcome:
     return Outcome.NO_PICK if pick.product_id is None else Outcome.PICKED
 
 
-def _run_tool(
+def run_tool(
     tools: Mapping[str, BaseTool], call: ToolCall, call_telemetry: ModelCallTelemetry
 ) -> tuple[ToolMessage, ToolCallRecord]:
     """Run one tool call; the ToolMessage goes back to the model, the record into the step."""
@@ -352,7 +352,7 @@ def is_error_result(result: str) -> bool:
     return isinstance(parsed, dict) and "error" in parsed
 
 
-def _accepted_pick(
+def accepted_pick(
     requested: list[ToolCall], calls: tuple[tuple[ToolMessage, ToolCallRecord], ...]
 ) -> Pick | None:
     """The pick from an accepted `submit_pick` call in this step, if there was one."""
@@ -362,7 +362,7 @@ def _accepted_pick(
     return None
 
 
-def _step(result: CallResult, started_at: datetime, duration: float) -> Step:
+def step_of(result: CallResult, started_at: datetime, duration: float) -> Step:
     """The step for one gateway call. Its tool calls are added once they have run.
 
     `duration` is the whole gateway call, including any retries and rate-limit wait; the wait is

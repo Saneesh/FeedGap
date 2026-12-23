@@ -6,25 +6,78 @@ steps every time: plan the search (one model call), search and read listings (co
 with other words. The swarm runs both on the same feed to measure what each one loses (design
 decision 8).
 
-This module holds the prompt's two sections and the plan step's `make_plan` tool.
+The steps form a LangGraph graph: each step is a node, a function that reads the run's state and
+returns the keys it changes, and the edges fix their order:
+
+    plan -> search -> read -> decide
+
+Its run leaves the same record, trace and log lines as an agent run, with runner `workflow`. The
+tool calls that code makes in the search and read steps are recorded under the plan step, since the
+plan decided them.
 
 Libraries:
+- `langgraph` builds and runs the graph (`StateGraph`, design decision 8).
 - `langchain-core`'s `@tool` turns a function into a tool the model can call, with a JSON schema
   built from its arguments.
 """
 
 import json
+import operator
 import re
+import time
+import uuid
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+from itertools import count
+from typing import Annotated, Any, TypedDict
 
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages.tool import ToolCall
 from langchain_core.tools import BaseTool, tool
+
+# langgraph's types reach pyright only partly: see `_graph`.
+from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from feedgap.config.model_ref import ModelRef
+from feedgap.gateway.budget import BudgetReached
+from feedgap.gateway.context import CallContext
+from feedgap.gateway.gateway import ChatCall, Gateway
+from feedgap.pricing.prices import ModelPrice, PriceFile
 from feedgap.prompts.loader import Prompt, PromptError
+from feedgap.retrieval.embeddings import Embedder
+from feedgap.retrieval.rerank import Reranker
+from feedgap.shop.agent import (
+    PERSONA_HEADING,
+    RunRecord,
+    Step,
+    ToolCallRecord,
+    accepted_pick,
+    final_outcome,
+    run_tool,
+    step_of,
+    utc_now,
+)
+from feedgap.shop.agent_tools import shopper_tools
 from feedgap.shop.filters import Filter, filter_problem
-from feedgap.shop.tools import ToolResult, describe_validation
+from feedgap.shop.missions import Mission
+from feedgap.shop.pick import Pick
+from feedgap.shop.run_context import RunContext
+from feedgap.shop.run_telemetry import ModelCallTelemetry, NoTelemetry, RunTelemetry, Telemetry
+from feedgap.shop.tools import ToolResult, describe_validation, list_fields
 from feedgap.shop.view import FeedView
+from feedgap.telemetry.code_version import code_version as current_code_version
+from feedgap.telemetry.fingerprints import prompt_fingerprint, tools_chars, tools_fingerprint
 
 WORKFLOW_PROMPT_ID = "workflow/v1"
+
+# The most products the read step reads. Filter matches come first, then text matches.
+MAX_CANDIDATES = 5
+
+# A filter search that finds fewer products than this is topped up with a text search.
+TEXT_SEARCH_BELOW = 3
 
 # The headings that split the workflow prompt, in the order the steps use them.
 _SECTIONS = ("Plan", "Decide")
@@ -104,3 +157,387 @@ def _text(result: ToolResult) -> str:
 
 def _invalid(error: ValidationError) -> str:
     return _text({"error": f"Invalid arguments: {describe_validation(error)}."})
+
+
+class WorkflowState(TypedDict):
+    """What the run knows so far. Each node returns only the keys it changes.
+
+    `records` and `steps` have a reducer, `operator.add`, so a node's update is added to the
+    list instead of replacing it. `plan_step` is the plan's model call, waiting for the tool calls
+    the search and read steps make on its behalf.
+    """
+
+    plan: SearchPlan | None
+    plan_accepted: bool
+    plan_step: Step | None
+    records: Annotated[list[ToolCallRecord], operator.add]
+    candidates: list[str]
+    listings: list[str]
+    steps: Annotated[list[Step], operator.add]
+    pick: Pick | None
+    error: str | None
+    budget_stop: str | None
+
+
+# A node's update: some of the state's keys and their new values.
+Update = dict[str, Any]
+
+
+def run_workflow(
+    model: BaseChatModel,
+    model_ref: ModelRef,
+    prompt: Prompt,
+    mission: Mission,
+    view: FeedView,
+    *,
+    prices: PriceFile | None = None,
+    clock: Callable[[], datetime] = utc_now,
+    timer: Callable[[], float] = time.perf_counter,
+    code_version: Callable[[], str] = current_code_version,
+    telemetry: Telemetry | None = None,
+    embedder: Embedder | None = None,
+    reranker: Reranker | None = None,
+    persona: Prompt | None = None,
+    gateway: Gateway | None = None,
+    batch_id: str | None = None,
+    repeat: int | None = None,
+    raise_on: tuple[type[Exception], ...] = (),
+) -> RunRecord:
+    """Run the workflow shopper on `mission` and return the record of the run.
+
+    The arguments mean what they mean for `run_shopper`, which has the same signature apart from
+    the step limit: the workflow's steps are fixed.
+    """
+    run_id = str(uuid.uuid4())
+    started_at = clock()
+    plan_text, decide_text = workflow_sections(prompt)
+    shopper = shopper_tools(view, mission, embedder, reranker)
+    planner = make_plan_tool(view)
+    tools = {t.name: t for t in (*shopper, planner)}
+    submit = tools["submit_pick"]
+    context = RunContext(
+        runner="workflow",
+        persona_id=persona.id if persona else None,
+        batch_id=batch_id,
+        repeat=repeat,
+        merchant_id=view.merchant_id,
+    )
+    reporter = telemetry or NoTelemetry()
+    with reporter.run(run_id, mission, prompt, model_ref, context) as run_telemetry:
+        steps = _Steps(
+            run_id=run_id,
+            mission=mission,
+            view=view,
+            tools=tools,
+            plan_system=_with_persona(plan_text, persona),
+            decide_system=_with_persona(decide_text, persona),
+            # `tool_choice` makes the model call this tool, so each step gets its one answer.
+            plan_model=model.bind_tools([planner], tool_choice=planner.name),
+            decide_model=model.bind_tools([submit], tool_choice=submit.name),
+            plan_context=_call_context(run_id, model_ref, planner, context),
+            decide_context=_call_context(run_id, model_ref, submit, context),
+            gateway=gateway or Gateway(),
+            price=prices.price_for(model_ref.provider, model_ref.model_id) if prices else None,
+            run_telemetry=run_telemetry,
+            clock=clock,
+            timer=timer,
+            raise_on=raise_on,
+        )
+        final = _graph(steps).invoke(_initial_state())
+        record = RunRecord(
+            run_id=run_id,
+            trace_id=run_telemetry.trace_id,
+            mission_id=mission.id,
+            provider=model_ref.provider,
+            model=model_ref.model_id,
+            prompt_id=prompt.id,
+            prompt_fingerprint=prompt_fingerprint(prompt.text),
+            # The schemas the model is sent: `make_plan` in one step, `submit_pick` in the other.
+            tools_fingerprint=tools_fingerprint((planner, submit)),
+            code_version=code_version(),
+            price_version=prices.version if prices else None,
+            started_at=started_at,
+            outcome=final_outcome(
+                final["pick"], error=final["error"], budget_stop=final["budget_stop"]
+            ),
+            pick=final["pick"],
+            error=final["error"] or final["budget_stop"],
+            steps=tuple(final["steps"]),
+            runner=context.runner,
+            persona_id=context.persona_id,
+            persona_fingerprint=prompt_fingerprint(persona.text) if persona else None,
+            batch_id=context.batch_id,
+            repeat=context.repeat,
+            merchant_id=context.merchant_id,
+            feed_fingerprint=view.fingerprint,
+        )
+        run_telemetry.finished(record)
+    return record
+
+
+def _graph(steps: "_Steps") -> Any:
+    """The compiled graph: plan, then search, read and decide, unless the plan call stopped.
+
+    langgraph's own signatures leave some generic types unresolved (its cache and checkpointer
+    parameters), so pyright's strict mode can't fully type `add_node` and `compile`. The ignores
+    below cover only that; the nodes themselves are fully typed methods.
+    """
+    graph = StateGraph(WorkflowState)
+    graph.add_node("plan", steps.plan)  # pyright: ignore[reportUnknownMemberType]
+    graph.add_node("search", steps.search)  # pyright: ignore[reportUnknownMemberType]
+    graph.add_node("read", steps.read)  # pyright: ignore[reportUnknownMemberType]
+    graph.add_node("decide", steps.decide)  # pyright: ignore[reportUnknownMemberType]
+    graph.add_edge(START, "plan")
+    # A plan call that failed or met the budget cap ends the run: there is nothing to search.
+    graph.add_conditional_edges("plan", _after_plan, {"search": "search", END: END})
+    graph.add_edge("search", "read")
+    graph.add_edge("read", "decide")
+    graph.add_edge("decide", END)
+    return graph.compile()  # pyright: ignore[reportUnknownMemberType]
+
+
+def _after_plan(state: WorkflowState) -> str:
+    return END if state["error"] or state["budget_stop"] else "search"
+
+
+def _initial_state() -> WorkflowState:
+    return {
+        "plan": None,
+        "plan_accepted": False,
+        "plan_step": None,
+        "records": [],
+        "candidates": [],
+        "listings": [],
+        "steps": [],
+        "pick": None,
+        "error": None,
+        "budget_stop": None,
+    }
+
+
+@dataclass(frozen=True)
+class _Reply:
+    """A model call that got a reply: the reply, its step (without tool calls) and its telemetry."""
+
+    reply: AIMessage
+    step: Step
+    telemetry: ModelCallTelemetry
+
+
+@dataclass(frozen=True)
+class _Stopped:
+    """A model call that ended the run: an error, or the budget cap."""
+
+    error: str | None = None
+    budget_stop: str | None = None
+
+    def update(self) -> Update:
+        return {"error": self.error, "budget_stop": self.budget_stop}
+
+
+@dataclass
+class _Steps:
+    """The graph's nodes, as methods, with what every step needs from the run.
+
+    The state holds what the steps found; this holds what stays fixed for the run, such as the
+    tools and the gateway. It also keeps the plan call's telemetry, so the search and read steps'
+    tool calls appear under the plan step in the trace.
+    """
+
+    run_id: str
+    mission: Mission
+    view: FeedView
+    tools: Mapping[str, BaseTool]
+    plan_system: str
+    decide_system: str
+    plan_model: ChatCall
+    decide_model: ChatCall
+    plan_context: CallContext
+    decide_context: CallContext
+    gateway: Gateway
+    price: ModelPrice | None
+    run_telemetry: RunTelemetry
+    clock: Callable[[], datetime]
+    timer: Callable[[], float]
+    raise_on: tuple[type[Exception], ...]
+    plan_telemetry: ModelCallTelemetry | None = None
+    # `count(1)` gives 1, 2, 3, ...: an ID for each tool call that code makes.
+    call_ids: "count[int]" = field(default_factory=lambda: count(1))
+
+    def plan(self, state: WorkflowState) -> Update:
+        """Ask the model for a plan, and check it with `make_plan`."""
+        messages: list[BaseMessage] = [
+            SystemMessage(content=self.plan_system),
+            HumanMessage(content=_plan_request(self.mission, self.view)),
+        ]
+        called = self._call(1, self.plan_model, messages, self.plan_context)
+        if isinstance(called, _Stopped):
+            return called.update()
+        self.plan_telemetry = called.telemetry
+        records = [
+            run_tool(self.tools, call, called.telemetry)[1] for call in called.reply.tool_calls
+        ]
+        plan, accepted = _plan_of(called.reply.tool_calls, records)
+        return {
+            "plan": plan,
+            "plan_accepted": accepted,
+            "plan_step": called.step,
+            "records": records,
+        }
+
+    def search(self, state: WorkflowState) -> Update:
+        """Search with the plan's filters, then with its words if the filters found few products."""
+        plan = state["plan"]
+        records: list[ToolCallRecord] = []
+        candidates: list[str] = []
+        if plan is not None and state["plan_accepted"] and plan.filters:
+            filters = [condition.model_dump(mode="json") for condition in plan.filters]
+            args = {"category": plan.category, "filters": filters, "limit": MAX_CANDIDATES}
+            records.append(self._code_call("search_products", args))
+            candidates = _product_ids(records[-1].result)
+        if len(candidates) < TEXT_SEARCH_BELOW:
+            words = plan.words if plan is not None else self.mission.request
+            args: dict[str, Any] = {"query": words, "limit": MAX_CANDIDATES}
+            if plan is not None and plan.category in self.view.packs:
+                args["category"] = plan.category
+            records.append(self._code_call("search_text", args))
+            found = _product_ids(records[-1].result)
+            candidates += [product_id for product_id in found if product_id not in candidates]
+        return {"records": records, "candidates": candidates[:MAX_CANDIDATES]}
+
+    def read(self, state: WorkflowState) -> Update:
+        """Read each candidate's listing, and finish the plan step with every call made for it."""
+        records = [
+            self._code_call("get_product", {"product_id": product_id})
+            for product_id in state["candidates"]
+        ]
+        plan_step = state["plan_step"]
+        assert plan_step is not None  # The graph reaches `read` only after a plan call replied.
+        finished = replace(plan_step, tool_calls=tuple(state["records"] + records))
+        return {
+            "records": records,
+            "listings": [record.result for record in records],
+            "steps": [finished],
+        }
+
+    def decide(self, state: WorkflowState) -> Update:
+        """Send the request and the listings, and take an accepted pick."""
+        messages: list[BaseMessage] = [
+            SystemMessage(content=self.decide_system),
+            HumanMessage(content=_decide_request(self.mission, state["listings"])),
+        ]
+        called = self._call(2, self.decide_model, messages, self.decide_context)
+        if isinstance(called, _Stopped):
+            return called.update()
+        requested = called.reply.tool_calls
+        calls = tuple(run_tool(self.tools, call, called.telemetry) for call in requested)
+        step = replace(called.step, tool_calls=tuple(record for _, record in calls))
+        return {"steps": [step], "pick": accepted_pick(requested, calls)}
+
+    def _call(
+        self,
+        step_number: int,
+        model: ChatCall,
+        messages: Sequence[BaseMessage],
+        context: CallContext,
+    ) -> _Reply | _Stopped:
+        """One model call through the gateway, handled as the agent handles its calls."""
+        started = self.clock()
+        before = self.timer()
+        try:
+            # Checked before the model-call span opens: a call that isn't made has no span.
+            self.gateway.check_budget(messages, context, self.price)
+        except BudgetReached as exc:
+            self.run_telemetry.budget_reached(step_number, exc.spent, exc.cap, exc.most_next_call)
+            return _Stopped(budget_stop=str(exc))
+        with self.run_telemetry.model_call(step_number, tuple(messages)) as call_telemetry:
+            try:
+                result = self.gateway.call(
+                    model, messages, context, self.price, observer=call_telemetry
+                )
+            except BudgetReached as exc:
+                self.run_telemetry.budget_reached(
+                    step_number, exc.spent, exc.cap, exc.most_next_call
+                )
+                return _Stopped(budget_stop=str(exc))
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}"
+                call_telemetry.failed(error)
+                if isinstance(exc, self.raise_on):
+                    raise
+                return _Stopped(error=error)
+            step = step_of(result, started, self.timer() - before)
+            call_telemetry.replied(result.reply, step)
+        return _Reply(reply=result.reply, step=step, telemetry=call_telemetry)
+
+    def _code_call(self, name: str, args: dict[str, Any]) -> ToolCallRecord:
+        """A tool call that code makes for the plan, recorded and traced under the plan step."""
+        assert self.plan_telemetry is not None  # Set by the plan step, which always runs first.
+        call = ToolCall(
+            name=name, args=args, id=f"workflow-{next(self.call_ids)}", type="tool_call"
+        )
+        return run_tool(self.tools, call, self.plan_telemetry)[1]
+
+
+def _plan_of(
+    requested: list[ToolCall], records: list[ToolCallRecord]
+) -> tuple[SearchPlan | None, bool]:
+    """The plan the model asked for, if its arguments make one, and whether `make_plan` accepted it.
+
+    A rejected plan is still returned when its arguments are valid, so its words can be searched.
+    """
+    for call, record in zip(requested, records, strict=True):
+        if call["name"] != "make_plan":
+            continue
+        try:
+            plan = SearchPlan.model_validate(call["args"])
+        except ValidationError:
+            return None, False
+        return plan, json.loads(record.result).get("accepted") is True
+    return None, False
+
+
+def _product_ids(result: str) -> list[str]:
+    """The product IDs in a search result, in its order; none for an error result."""
+    parsed = json.loads(result)
+    return [str(product["product_id"]) for product in parsed.get("products", [])]
+
+
+def _plan_request(mission: Mission, view: FeedView) -> str:
+    """The plan step's message: the request, then each category's fields as `list_fields` gives."""
+    fields = "\n".join(
+        json.dumps(list_fields(view, category), ensure_ascii=False)
+        for category in sorted(view.packs)
+    )
+    return (
+        f"Customer request: {mission.request}\n\nFields you can search on, by category:\n{fields}"
+    )
+
+
+def _decide_request(mission: Mission, listings: Sequence[str]) -> str:
+    """The decide step's message: the request, then each candidate's listing."""
+    if not listings:
+        found = "The search found no candidate products."
+    else:
+        found = f"Candidates ({len(listings)}):\n" + "\n".join(listings)
+    return f"Customer request: {mission.request}\n\n{found}"
+
+
+def _with_persona(text: str, persona: Prompt | None) -> str:
+    """A step's system text, with the persona's under its heading, as the agent adds it."""
+    if persona is None:
+        return text
+    return f"{text}\n\n{PERSONA_HEADING}\n\n{persona.text}"
+
+
+def _call_context(
+    run_id: str, model_ref: ModelRef, bound: BaseTool, run: RunContext
+) -> CallContext:
+    """The gateway's context for a step that binds the one tool `bound`."""
+    return CallContext(
+        run_id=run_id,
+        model=model_ref,
+        tools_fingerprint=tools_fingerprint((bound,)),
+        tools_chars=tools_chars((bound,)),
+        run=run,
+    )

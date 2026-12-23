@@ -56,3 +56,13 @@ The report SHALL select runs with `--since` (a number of days, such as `28d`, or
 #### Scenario: One batch, one persona
 - **WHEN** the report runs with `--batch B1 --persona hurried/v1`
 - **THEN** it counts only that batch's runs with that persona
+
+## ADDED Requirements
+
+### Requirement: Provider cache share
+`feedgap runs` SHALL print, next to the token totals, the share of input tokens the provider read from
+its prompt cache, as a percentage, or `none` when no input tokens are known.
+
+#### Scenario: A quarter of the input cached
+- **WHEN** the selected runs' steps have 4000 input tokens, 1000 of them cache reads
+- **THEN** the report shows the provider cache share as 25%

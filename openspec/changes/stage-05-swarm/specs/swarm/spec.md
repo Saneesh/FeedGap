@@ -109,11 +109,11 @@ SHALL say so and make no model call. An unknown batch ID SHALL fail, naming it.
   one
 
 ### Requirement: Batch summary
-After a batch, the swarm SHALL print its status, cell count, runs saved, outcomes, total cost, and the
-loss summary for its runs, and exit 0 for `done`, `budget` and `rate_limited`, and 1 when any run
+After a batch, the swarm SHALL print its status, cell count, runs saved, outcomes, total cost, the
+share of input tokens the provider read from its prompt cache, and the loss summary for its runs, and exit 0 for `done`, `budget` and `rate_limited`, and 1 when any run
 ended `error`.
 
 #### Scenario: Summary of a finished batch
 - **WHEN** a batch of 4 scripted runs finishes with 3 `picked` and 1 `no_pick`
-- **THEN** the summary shows status `done`, 4 runs, those outcomes, the total cost and the loss
-  classes, and the command exits 0
+- **THEN** the summary shows status `done`, 4 runs, those outcomes, the total cost, the provider
+  cache share and the loss classes, and the command exits 0

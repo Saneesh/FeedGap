@@ -70,3 +70,18 @@ and exit non-zero before any model call for an unknown persona.
 #### Scenario: Unknown persona
 - **WHEN** the command runs with `--persona picky/v1`
 - **THEN** it exits non-zero, naming the personas that exist, and makes no model call
+
+### Requirement: A prompt prefix the provider can cache
+Each model call of a run SHALL start with the previous call's messages, unchanged, and add only new
+messages at the end. Runs with the same prompt, persona and tools SHALL send the same system message
+and the same tool schemas, holding no run ID, batch ID, repeat or time, so the provider's prompt
+cache can reuse that shared beginning.
+
+#### Scenario: Each call extends the last
+- **WHEN** a scripted run makes 3 model calls
+- **THEN** the messages of each call begin with all the messages of the call before, unchanged
+
+#### Scenario: Two runs share their beginning
+- **WHEN** two runs of different missions use the same prompt, persona and tools, in different
+  batches and repeats
+- **THEN** both send the same system message and the same tool schemas

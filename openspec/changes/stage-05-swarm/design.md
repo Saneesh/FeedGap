@@ -371,6 +371,7 @@ Alternatives considered:
 | Thread pool and scheduler | Workers on a job queue (Celery, Temporal, Ray) |
 | Batch table and resume | Durable workflow state: idempotent jobs retried from where they stopped |
 | `feedgap losses` | An offline analytics job over the event store |
+| Stable prefix for the provider's prompt cache | The same, plus a routing key such as OpenAI's `prompt_cache_key`, and longer cache lifetimes where the provider sells them |
 
 ```mermaid
 flowchart LR
@@ -399,6 +400,44 @@ flowchart LR
 - `src/feedgap/losses/`: `classify.py`, `report.py`.
 - The CLI gains `swarm`, `swarm resume`, `losses`, `shop --persona --runner`, and `retrieval
   --missions`.
+
+### 15. The provider's prompt cache: keep the prefix stable and measure it
+
+Two caches sit in front of a model call, and they are different things:
+
+- **The response cache** (decision 4) is FeedGap's own. An identical call returns the stored reply
+  and costs nothing. It helps only when the same run is made again.
+- **The provider's prompt cache** is Groq's. When a request starts with the same tokens as a recent
+  one, Groq reuses the work it already did on that beginning (the keys and values computed during
+  prefill, kept in its KV cache) and bills those tokens at half price. Its documentation says it is
+  automatic for `openai/gpt-oss-20b`, needs an exact match from the first token, has a minimum
+  length of 128 to 1024 tokens depending on the model, expires after 2 hours unused, does not count
+  cached tokens towards the rate limits, and is not guaranteed. Usage reports the cached count, which
+  each step already stores as `cache_read_tokens` and prices at the cached rate.
+
+The agent's calls are already in cache-friendly order: tool schemas and the shopper prompt are the
+same for every mission, the persona comes after the prompt, then the mission, then the history,
+and no ID or time is in any of them. Each call repeats the whole of the previous one and adds to the
+end. Even so, the 7 runs stored before this decision read 256 of 43,178 input tokens from the cache,
+on 1 of 33 calls, with calls under a second apart. The cause is on the provider's side (the minimum
+length or which server answers), not in the prompt, so no code change raises the rate today.
+
+So this stage does two things:
+
+- **Guard the prefix with tests.** Each call must extend the last unchanged, and runs with the same
+  prompt, persona and tools must send the same system message and tool schemas. A later change that
+  puts a timestamp or run ID in the system message fails these tests.
+- **Show the share of input read from the cache,** in `feedgap runs` and the batch summary, so a
+  paid tier, a larger model or a longer prompt shows whether caching starts to work.
+
+Considered and left out:
+
+- **Moving the persona out of the system message**, so that every persona shares the prompt and
+  tools. Where Groq puts the tool schemas when it renders the request isn't documented, and the
+  persona's place in the prompt can change how the shopper behaves. That needs an eval, not a guess.
+- **A routing key** (OpenAI's `prompt_cache_key` sends related requests to the same servers). The
+  Groq caching page lists no such parameter.
+- **Compacting the history.** A run is at most 8 steps and about 2,000 tokens.
 
 ## Risks / Trade-offs
 

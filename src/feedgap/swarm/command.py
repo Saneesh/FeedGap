@@ -5,7 +5,7 @@ feed or setting never costs a model call.
 """
 
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from pathlib import Path
@@ -59,8 +59,9 @@ from feedgap.swarm.plan import (
     choose_personas,
     choose_runners,
     dry_run_estimate,
+    follow_feed,
 )
-from feedgap.swarm.report import batch_summary_lines, dry_run_lines
+from feedgap.swarm.report import batch_summary_lines, dry_run_lines, skipped_line
 from feedgap.swarm.runner import BatchResult, RunCell, run_batch
 from feedgap.synth.write import DEFAULT_OUT
 from feedgap.telemetry.logs import LOG_FILE_NAME, log_to_file
@@ -76,6 +77,8 @@ class _Setup:
     """Everything a batch needs that can be checked before any model call."""
 
     plan: Plan
+    # The `Skipped:` line, when the feed made the plan skip missions.
+    skipped: str | None
     products: tuple[Product, ...]
     packs: Mapping[str, CategoryPack]
     missions: Mapping[str, Mission]
@@ -127,16 +130,25 @@ def swarm(
     if ctx.invoked_subcommand is not None:
         return
 
-    def plan_from(known: Mapping[str, Mission], model: str, feed_fingerprint: str) -> Plan:
-        return Plan(
+    def plan_from(
+        known: Mapping[str, Mission], model: str, feed_fingerprint: str, categories: Set[str]
+    ) -> tuple[Plan, str | None]:
+        chosen = follow_feed(
+            choose_missions(missions, known),
+            known,
+            categories,
+            named=missions not in ("core", "all"),
+        )
+        plan = Plan(
             personas=choose_personas(personas, persona_ids()),
-            missions=choose_missions(missions, known),
+            missions=chosen.kept,
             repeats=repeats,
             runners=choose_runners(runner),
             prompt_id=prompt_id,
             model=model,
             feed_fingerprint=feed_fingerprint,
         )
+        return plan, skipped_line(chosen)
 
     setup = _prepare(feed, prompt_id, plan_from)
     if dry_run:
@@ -144,7 +156,11 @@ def swarm(
         run_cap = setup.gateway_settings.run_budget if setup.price else None
         estimate = dry_run_estimate(len(setup.plan.cells()), stored_costs=stored, run_cap=run_cap)
         typer.echo(
-            "\n".join(dry_run_lines(setup.plan, estimate, setup.gateway_settings, max_steps))
+            "\n".join(
+                dry_run_lines(
+                    setup.plan, estimate, setup.gateway_settings, max_steps, setup.skipped
+                )
+            )
         )
         return
     _check_runnable(setup, allow_unpriced=allow_unpriced)
@@ -193,7 +209,9 @@ def resume(
         _fail(str(error))
     stored_plan = Plan.from_mapping(batch.plan)
 
-    def same_plan(known: Mapping[str, Mission], model: str, feed_fingerprint: str) -> Plan:
+    def same_plan(
+        known: Mapping[str, Mission], model: str, feed_fingerprint: str, categories: Set[str]
+    ) -> tuple[Plan, str | None]:
         """The batch's plan, refused if today's model or feed isn't the one it was run with."""
         if model != stored_plan.model:
             raise PlanError(
@@ -205,7 +223,7 @@ def resume(
                 f"Batch {batch_id} was run on the feed {stored_plan.feed_fingerprint[:12]}, but "
                 f"{feed} is the feed {feed_fingerprint[:12]}. Give the batch's feed with --feed."
             )
-        return stored_plan
+        return stored_plan, None
 
     setup = _prepare(feed, stored_plan.prompt_id, same_plan)
     done = {_cell_of(run) for run in run_store.batch_runs(batch_id)}
@@ -253,6 +271,8 @@ def _run_and_report(
 ) -> None:
     typer.echo(f"Batch {batch.batch_id}: {len(cells)} cells on {workers} workers")
     typer.echo(f"Caps:  {_caps_text(batch)}")
+    if setup.skipped:
+        typer.echo(setup.skipped)
     result = _run(setup, batch, cells, store, workers=workers, max_steps=max_steps)
     # The whole batch, with the runs of any earlier call that this one resumed.
     runs = store.batch_runs(batch.batch_id)
@@ -342,9 +362,10 @@ def _cell_runner(
     return run_cell
 
 
-# Builds the plan from the missions, the persona model (`provider:model ID`) and the feed's
-# fingerprint; raises `PlanError` for a plan that can't be made.
-PlanFrom = Callable[[Mapping[str, Mission], str, str], Plan]
+# Builds the plan from the missions, the persona model (`provider:model ID`), the feed's fingerprint
+# and the feed's categories. Returns it with the `Skipped:` line, if any; raises `PlanError` for a
+# plan that can't be made.
+PlanFrom = Callable[[Mapping[str, Mission], str, str, Set[str]], tuple[Plan, str | None]]
 
 
 def _prepare(feed: Path, prompt_id: str, plan_from: PlanFrom) -> _Setup:
@@ -361,8 +382,11 @@ def _prepare(feed: Path, prompt_id: str, plan_from: PlanFrom) -> _Setup:
         gateway_settings = load_gateway_settings()
         telemetry_settings = load_telemetry_settings()
         prompt = load_prompt(prompt_id)
-        plan = plan_from(
-            known_missions, _model_text(settings.models[Role.PERSONA]), view.fingerprint
+        plan, skipped = plan_from(
+            known_missions,
+            _model_text(settings.models[Role.PERSONA]),
+            view.fingerprint,
+            frozenset(product.category for product in products),
         )
         personas_loaded = {p: load_persona(p) for p in plan.personas if p is not None}
     except (FeedError, PromptError, MissionError, PlanError, PersonaError) as error:
@@ -373,6 +397,7 @@ def _prepare(feed: Path, prompt_id: str, plan_from: PlanFrom) -> _Setup:
     prices = load_shipped_prices()
     return _Setup(
         plan=plan,
+        skipped=skipped,
         products=products,
         packs=packs,
         missions=known_missions,

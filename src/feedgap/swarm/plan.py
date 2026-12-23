@@ -5,7 +5,7 @@ the run store, so `feedgap swarm resume` can work out which cells still have no 
 """
 
 import itertools
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -116,6 +116,46 @@ def choose_missions(text: str, missions: Mapping[str, Mission]) -> tuple[str, ..
             "`feedgap shop --help`."
         )
     return chosen
+
+
+@dataclass(frozen=True)
+class FeedMissions:
+    """The chosen missions split by the feed: those to run, and those skipped for their category.
+
+    `missing_categories` are the skipped missions' categories, none of which the feed has.
+    """
+
+    kept: tuple[str, ...]
+    skipped: tuple[str, ...]
+    missing_categories: tuple[str, ...]
+
+
+def follow_feed(
+    chosen: Sequence[str],
+    missions: Mapping[str, Mission],
+    feed_categories: Collection[str],
+    *,
+    named: bool,
+) -> FeedMissions:
+    """Keep the chosen missions whose category has products in the feed.
+
+    A mission searches one category, so on a feed without it its runs can only fail and cost money.
+    `named` is True when the user listed the missions; then a mission of a missing category is an
+    error, because it was asked for. With `core` or `all` it is skipped instead.
+    """
+    kept = tuple(mission for mission in chosen if missions[mission].category in feed_categories)
+    skipped = tuple(mission for mission in chosen if mission not in kept)
+    # `dict.fromkeys` keeps each category once, in the order first met.
+    missing = tuple(dict.fromkeys(missions[mission].category for mission in skipped))
+    if named and skipped:
+        listed = ", ".join(f"{mission} ({missions[mission].category})" for mission in skipped)
+        raise PlanError(f"The feed has no products in the category of: {listed}.")
+    if not kept:
+        raise PlanError(
+            "The plan has no mission left: the feed has no products in any chosen mission's "
+            f"category ({', '.join(missing) or 'none'})."
+        )
+    return FeedMissions(kept=kept, skipped=skipped, missing_categories=missing)
 
 
 def choose_runners(text: str) -> tuple[str, ...]:

@@ -8,19 +8,36 @@ from feedgap.gateway.settings import GatewaySettings
 from feedgap.pricing.cost import decimal_text
 from feedgap.runs.store import BatchStatus
 from feedgap.shop.agent import Outcome, RunRecord
-from feedgap.swarm.plan import Estimate, Plan
+from feedgap.swarm.plan import Estimate, FeedMissions, Plan
+
+
+def skipped_line(feed_missions: FeedMissions) -> str | None:
+    """Which missions the feed made the plan skip, and why; None when none were."""
+    if not feed_missions.skipped:
+        return None
+    categories = " or ".join(c.replace("_", " ") for c in feed_missions.missing_categories)
+    count = _count(len(feed_missions.skipped), "mission")
+    return f"Skipped:     {count}: the feed has no {categories} products"
 
 
 def dry_run_lines(
-    plan: Plan, estimate: Estimate, settings: GatewaySettings, max_steps: int
+    plan: Plan,
+    estimate: Estimate,
+    settings: GatewaySettings,
+    max_steps: int,
+    skipped: str | None = None,
 ) -> list[str]:
-    """The plan, the most calls it could make, its estimated cost, the caps and the rate limits."""
+    """The plan, the most calls it could make, its estimated cost, the caps and the rate limits.
+
+    `skipped`, from `skipped_line`, follows the missions.
+    """
     cells = len(plan.cells())
-    return [
+    lines = [
         "Swarm plan (dry run)",
         f"Cells:       {cells} ({_shape(plan)})",
         f"Personas:    {', '.join(persona or 'none' for persona in plan.personas)}",
         f"Missions:    {', '.join(plan.missions)}",
+        *([skipped] if skipped else []),
         f"Runners:     {', '.join(plan.runners)}",
         f"Model:       {plan.model}",
         f"Prompt:      {plan.prompt_id}",
@@ -31,6 +48,7 @@ def dry_run_lines(
         f"Rate limits: {settings.rate_rpm} requests and {settings.rate_tpm} tokens a minute",
         "Nothing was run or saved.",
     ]
+    return lines
 
 
 def _shape(plan: Plan) -> str:

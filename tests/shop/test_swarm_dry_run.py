@@ -22,7 +22,7 @@ def dry_run(feed: Path, *options: str) -> str:
 
 
 def test_the_default_dry_run_plans_18_cells_and_runs_nothing(
-    monkeypatch: pytest.MonkeyPatch, feed: Path, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, full_feed: Path, tmp_path: Path
 ) -> None:
     refuse_model(monkeypatch)
     price_test_model(monkeypatch)
@@ -30,9 +30,10 @@ def test_the_default_dry_run_plans_18_cells_and_runs_nothing(
     monkeypatch.delenv("FEEDGAP_RATE_RPM")
     monkeypatch.delenv("FEEDGAP_RATE_TPM")
 
-    out = dry_run(feed)
+    out = dry_run(full_feed)
 
     assert "Cells:       18 (3 personas × 6 missions × 1 repeat × 1 runner)" in out
+    assert "Skipped" not in out
     assert "careful/v1, hurried/v1, text_first/v1" in out
     assert "Most calls:  144 (18 cells × at most 8 steps)" in out
     assert "Estimate:    at most $0.36: the $0.02 run cap for each cell" in out
@@ -53,14 +54,14 @@ def test_one_mission_two_repeats_both_runners_is_12_cells(
     assert "Cells:       12 (3 personas × 1 mission × 2 repeats × 2 runners)" in out
 
 
-def test_all_missions_is_90_cells(monkeypatch: pytest.MonkeyPatch, feed: Path) -> None:
+def test_all_missions_is_90_cells(monkeypatch: pytest.MonkeyPatch, full_feed: Path) -> None:
     refuse_model(monkeypatch)
 
-    assert "Cells:       90 " in dry_run(feed, "--missions", "all")
+    assert "Cells:       90 " in dry_run(full_feed, "--missions", "all")
 
 
 def test_a_fourth_persona_folder_makes_24_cells(
-    monkeypatch: pytest.MonkeyPatch, feed: Path, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, full_feed: Path, tmp_path: Path
 ) -> None:
     refuse_model(monkeypatch)
     personas = tmp_path / "personas"
@@ -69,11 +70,11 @@ def test_a_fourth_persona_folder_makes_24_cells(
         (personas / name / "v1.md").write_text(f"prompt: {name}/v1\n\nShop {name}.\n")
     monkeypatch.setattr(loader, "shipped_personas_folder", lambda: personas)
 
-    assert "Cells:       24 (4 personas" in dry_run(feed)
+    assert "Cells:       24 (4 personas" in dry_run(full_feed)
 
 
 def test_the_estimate_uses_stored_runs_on_the_same_model(
-    monkeypatch: pytest.MonkeyPatch, feed: Path
+    monkeypatch: pytest.MonkeyPatch, feed: Path, full_feed: Path
 ) -> None:
     price_test_model(monkeypatch)
     # The same run twice: the cache would make the second free, which isn't what is measured here.
@@ -93,7 +94,8 @@ def test_the_estimate_uses_stored_runs_on_the_same_model(
         assert shop.exit_code == 0, shop.output
     refuse_model(monkeypatch)
 
-    out = dry_run(feed)
+    # 18 cells: the feed with every category, so no mission is skipped.
+    out = dry_run(full_feed)
 
     assert "Estimate:    $0.0216: the mean cost of 2 stored runs on this model, per cell" in out
 
@@ -136,3 +138,31 @@ def test_the_workflow_runner_is_not_available_yet(
 
     assert result.exit_code != 0
     assert "not available yet" in result.output
+
+
+def test_a_dishwasher_feed_plans_only_dishwasher_missions_and_says_what_it_skipped(
+    monkeypatch: pytest.MonkeyPatch, feed: Path
+) -> None:
+    refuse_model(monkeypatch)
+
+    out = dry_run(feed)
+
+    assert "Cells:       6 (3 personas × 2 missions × 1 repeat × 1 runner)" in out
+    assert "Missions:    slim-quiet-dishwasher, family-dishwasher" in out
+    assert (
+        "Skipped:     4 missions: the feed has no refrigerator or washing machine products" in out
+    )
+
+
+def test_a_named_mission_of_a_category_the_feed_lacks_fails(
+    monkeypatch: pytest.MonkeyPatch, feed: Path
+) -> None:
+    refuse_model(monkeypatch)
+
+    result = runner.invoke(
+        cli.app, ["swarm", "--feed", str(feed), "--missions", "narrow-fridge-freezer", "--dry-run"]
+    )
+
+    assert result.exit_code != 0
+    assert "narrow-fridge-freezer" in result.output
+    assert "refrigerator" in result.output

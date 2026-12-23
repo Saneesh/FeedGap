@@ -107,3 +107,18 @@ def feed(tmp_path: Path) -> Path:
     path = tmp_path / "feed.jsonl"
     export_feed((dishwasher("DW-001", "44.5"), dishwasher("DW-002", "60")), path)
     return path
+
+
+@pytest.fixture
+def full_feed(tmp_path: Path) -> Path:
+    """A feed with one product in each shipped category, so every mission has products."""
+    path = tmp_path / "full_feed.jsonl"
+    export_feed(
+        (
+            Product(product_id="DW-001", category="dishwasher", title="Dishwasher"),
+            Product(product_id="RF-001", category="refrigerator", title="Fridge"),
+            Product(product_id="WM-001", category="washing_machine", title="Washer"),
+        ),
+        path,
+    )
+    return path

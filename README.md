@@ -147,7 +147,10 @@ uv run feedgap swarm --dry-run
 
 By default the plan is 18 cells: the 3 personas × the 6 `core` missions × 1 repeat, on the agent
 runner. Change it with `--personas careful/v1,hurried/v1`, `--missions all` (or a list of mission
-IDs), `--repeats 3` and `--workers` (runs at the same time, default 4). The dry run prints the most
+IDs), `--repeats 3` and `--workers` (runs at the same time, default 4). The plan keeps only missions whose
+category has products in the feed: on a feed of dishwashers only, the default plan is 6 cells, and
+the dry run lists the missions it skipped. A mission you name whose category the feed lacks is an
+error. The dry run prints the most
 calls the batch could make and an estimate: the mean cost of the runs already stored for the model,
 or, with none stored, the run cap for each cell as an upper bound.
 

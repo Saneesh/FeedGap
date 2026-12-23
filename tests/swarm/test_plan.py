@@ -16,6 +16,7 @@ from feedgap.swarm.plan import (
     choose_personas,
     choose_runners,
     dry_run_estimate,
+    follow_feed,
 )
 
 MISSIONS = load_missions(packs=load_packs())
@@ -131,3 +132,44 @@ def test_an_unpriced_model_has_no_estimate() -> None:
     estimate = dry_run_estimate(18, stored_costs=[], run_cap=None)
 
     assert estimate.total is None
+
+
+DISHWASHERS_ONLY = frozenset({"dishwasher"})
+EVERY_CATEGORY = frozenset({"dishwasher", "refrigerator", "washing_machine"})
+
+
+def test_core_on_a_dishwasher_feed_keeps_the_dishwasher_missions_and_lists_the_rest() -> None:
+    chosen = follow_feed(choose_missions("core", MISSIONS), MISSIONS, DISHWASHERS_ONLY, named=False)
+
+    assert chosen.kept == ("slim-quiet-dishwasher", "family-dishwasher")
+    assert len(chosen.skipped) == 4
+    assert {MISSIONS[mission].category for mission in chosen.skipped} == {
+        "refrigerator",
+        "washing_machine",
+    }
+
+
+def test_all_on_a_dishwasher_feed_keeps_the_ten_dishwasher_missions() -> None:
+    chosen = follow_feed(choose_missions("all", MISSIONS), MISSIONS, DISHWASHERS_ONLY, named=False)
+
+    assert len(chosen.kept) == 10
+    assert len(chosen.skipped) == 20
+
+
+def test_a_feed_with_every_category_keeps_every_mission() -> None:
+    chosen = follow_feed(choose_missions("all", MISSIONS), MISSIONS, EVERY_CATEGORY, named=False)
+
+    assert len(chosen.kept) == 30
+    assert chosen.skipped == ()
+
+
+def test_a_named_mission_of_a_missing_category_is_an_error() -> None:
+    missions = choose_missions("slim-quiet-dishwasher,narrow-fridge-freezer", MISSIONS)
+
+    with pytest.raises(PlanError, match=r"narrow-fridge-freezer.*refrigerator"):
+        follow_feed(missions, MISSIONS, DISHWASHERS_ONLY, named=True)
+
+
+def test_a_plan_with_no_mission_left_is_an_error() -> None:
+    with pytest.raises(PlanError, match="no mission"):
+        follow_feed(choose_missions("core", MISSIONS), MISSIONS, frozenset(), named=False)

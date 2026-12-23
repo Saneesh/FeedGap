@@ -9,7 +9,7 @@ decision 8).
 The steps form a LangGraph graph: each step is a node, a function that reads the run's state and
 returns the keys it changes, and the edges fix their order:
 
-    plan -> search -> read -> decide
+    plan -> search -> read -> decide -> (a rejected pick: decide once more)
 
 Its run leaves the same record, trace and log lines as an agent run, with runner `workflow`. The
 tool calls that code makes in the search and read steps are recorded under the plan step, since the
@@ -35,7 +35,7 @@ from typing import Annotated, Any, TypedDict
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.messages.tool import ToolCall
-from langchain_core.tools import BaseTool, tool
+from langchain_core.tools import BaseTool, StructuredTool, tool
 
 # langgraph's types reach pyright only partly: see `_graph`.
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
@@ -56,6 +56,7 @@ from feedgap.shop.agent import (
     ToolCallRecord,
     accepted_pick,
     final_outcome,
+    is_error_result,
     run_tool,
     step_of,
     utc_now,
@@ -78,6 +79,9 @@ MAX_CANDIDATES = 5
 
 # A filter search that finds fewer products than this is topped up with a text search.
 TEXT_SEARCH_BELOW = 3
+
+# How many picks the decide step may make: the first, and one more after a rejection.
+MAX_PICKS = 2
 
 # The headings that split the workflow prompt, in the order the steps use them.
 _SECTIONS = ("Plan", "Decide")
@@ -164,7 +168,8 @@ class WorkflowState(TypedDict):
 
     `records` and `steps` have a reducer, `operator.add`, so a node's update is added to the
     list instead of replacing it. `plan_step` is the plan's model call, waiting for the tool calls
-    the search and read steps make on its behalf.
+    the search and read steps make on its behalf. `decide_messages` is the decide step's
+    conversation so far, and `rejected` how many of its picks were rejected.
     """
 
     plan: SearchPlan | None
@@ -175,6 +180,8 @@ class WorkflowState(TypedDict):
     listings: list[str]
     steps: Annotated[list[Step], operator.add]
     pick: Pick | None
+    decide_messages: list[BaseMessage]
+    rejected: int
     error: str | None
     budget_stop: str | None
 
@@ -292,12 +299,20 @@ def _graph(steps: "_Steps") -> Any:
     graph.add_conditional_edges("plan", _after_plan, {"search": "search", END: END})
     graph.add_edge("search", "read")
     graph.add_edge("read", "decide")
-    graph.add_edge("decide", END)
+    # The check: a rejected pick goes back to decide, with the reason, once.
+    graph.add_conditional_edges("decide", _check, {"decide": "decide", END: END})
     return graph.compile()  # pyright: ignore[reportUnknownMemberType]
 
 
 def _after_plan(state: WorkflowState) -> str:
     return END if state["error"] or state["budget_stop"] else "search"
+
+
+def _check(state: WorkflowState) -> str:
+    """After a decide call: end on a pick, a stop or a second rejection; else decide again."""
+    if state["pick"] is not None or state["error"] or state["budget_stop"]:
+        return END
+    return "decide" if state["rejected"] < MAX_PICKS else END
 
 
 def _initial_state() -> WorkflowState:
@@ -310,6 +325,8 @@ def _initial_state() -> WorkflowState:
         "listings": [],
         "steps": [],
         "pick": None,
+        "decide_messages": [],
+        "rejected": 0,
         "error": None,
         "budget_stop": None,
     }
@@ -421,18 +438,29 @@ class _Steps:
         }
 
     def decide(self, state: WorkflowState) -> Update:
-        """Send the request and the listings, and take an accepted pick."""
-        messages: list[BaseMessage] = [
+        """Ask for a pick; keep it if `submit_pick` accepts it and it names a candidate.
+
+        A rejected pick and the reason go into the conversation, so a retry sees both.
+        """
+        messages = state["decide_messages"] or [
             SystemMessage(content=self.decide_system),
             HumanMessage(content=_decide_request(self.mission, state["listings"])),
         ]
-        called = self._call(2, self.decide_model, messages, self.decide_context)
+        step_number = len(state["steps"]) + 1
+        called = self._call(step_number, self.decide_model, messages, self.decide_context)
         if isinstance(called, _Stopped):
             return called.update()
+        tools = {**self.tools, "submit_pick": _candidate_pick(self.tools, state["candidates"])}
         requested = called.reply.tool_calls
-        calls = tuple(run_tool(self.tools, call, called.telemetry) for call in requested)
+        calls = tuple(run_tool(tools, call, called.telemetry) for call in requested)
         step = replace(called.step, tool_calls=tuple(record for _, record in calls))
-        return {"steps": [step], "pick": accepted_pick(requested, calls)}
+        pick = accepted_pick(requested, calls)
+        return {
+            "steps": [step],
+            "pick": pick,
+            "decide_messages": [*messages, called.reply, *(message for message, _ in calls)],
+            "rejected": state["rejected"] + (0 if pick else 1),
+        }
 
     def _call(
         self,
@@ -477,6 +505,45 @@ class _Steps:
             name=name, args=args, id=f"workflow-{next(self.call_ids)}", type="tool_call"
         )
         return run_tool(self.tools, call, self.plan_telemetry)[1]
+
+
+def _candidate_pick(tools: Mapping[str, BaseTool], candidates: Sequence[str]) -> BaseTool:
+    """`submit_pick` with one more rule: a pick must name one of the candidates, or no product.
+
+    The decide step saw only the candidates' listings, so a pick of any other product is a guess.
+    The tool keeps `submit_pick`'s name, description and schema, so the model sees the same tool.
+    """
+    submit = tools["submit_pick"]
+
+    def pick_a_candidate(
+        reasons: str,
+        product_id: str | None = None,
+        confirmed: tuple[str, ...] = (),
+        unconfirmed: tuple[str, ...] = (),
+    ) -> str:
+        args = {
+            "reasons": reasons,
+            "product_id": product_id,
+            "confirmed": confirmed,
+            "unconfirmed": unconfirmed,
+        }
+        # The agent's rules first: a product in the catalog and the mission's category.
+        result = str(submit.invoke(args))
+        if product_id is None or product_id in candidates or is_error_result(result):
+            return result
+        listed = ", ".join(candidates) or "none"
+        error = f"{product_id!r} is not one of the candidates you were given: {listed}."
+        return _text({"error": error})
+
+    # `StructuredTool.from_function` makes a tool from a plain function, here with the schema
+    # and description of the tool it wraps.
+    checked = StructuredTool.from_function(
+        func=pick_a_candidate,
+        name=submit.name,
+        description=submit.description,
+        args_schema=submit.args_schema,
+    )
+    return checked.model_copy(update={"handle_validation_error": _invalid})
 
 
 def _plan_of(

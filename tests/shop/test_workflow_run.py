@@ -1,12 +1,17 @@
 """Tests for the workflow shopper's run: plan, search, read and decide, with a scripted model."""
 
 import json
+from decimal import Decimal
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from scripted_model import ScriptedChatModel, tool_reply
 from test_agent_run import MISSION, MODEL, fake_clock, fake_timer
+from test_run_cost import PRICES
 
+from feedgap.gateway.budget import RunBudget
+from feedgap.gateway.gateway import Gateway
+from feedgap.pricing.prices import ModelPrice
 from feedgap.prompts.loader import Prompt, load_prompt
 from feedgap.shop.agent import Outcome, RunRecord
 from feedgap.shop.view import FeedView
@@ -141,3 +146,74 @@ def test_a_personas_text_is_appended_to_both_system_messages(view: FeedView) -> 
         assert isinstance(system, SystemMessage)
         assert str(system.content).endswith(f"## Your shopping style\n\n{HURRIED.text}")
     assert record.persona_id == "hurried/v1"
+
+
+def test_a_pick_of_an_unknown_product_gets_one_more_decide_with_the_reason(
+    view: FeedView,
+) -> None:
+    model = ScriptedChatModel(replies=[plan(width_at_most(45)), pick("DW-999"), pick("DW-001")])
+
+    record = run(model, view)
+
+    assert len(model.received) == 3
+    assert record.outcome is Outcome.PICKED
+    assert record.pick is not None
+    assert record.pick.product_id == "DW-001"
+    assert "'DW-999'" in json.loads(record.steps[1].tool_calls[0].result)["error"]
+    # The retry is sent the first pick and why it was rejected, after the original messages.
+    retry = model.received[2]
+    assert [message.type for message in retry] == ["system", "human", "ai", "tool"]
+    assert "'DW-999'" in str(retry[3].content)
+
+
+def test_a_pick_that_is_not_a_candidate_is_rejected_naming_the_candidates(
+    view: FeedView,
+) -> None:
+    # DW-005 is a dishwasher in the feed, but 60 cm wide: the search didn't keep it.
+    model = ScriptedChatModel(replies=[plan(width_at_most(45)), pick("DW-005"), pick("DW-001")])
+
+    record = run(model, view)
+
+    error = json.loads(record.steps[1].tool_calls[0].result)["error"]
+    assert "DW-005" in error
+    assert all(candidate in error for candidate in ("DW-001", "DW-003", "DW-008"))
+    assert record.outcome is Outcome.PICKED
+
+
+def test_two_rejected_picks_end_the_run_at_its_step_limit(view: FeedView) -> None:
+    model = ScriptedChatModel(replies=[plan(width_at_most(45)), pick("DW-999"), pick("DW-999")])
+
+    record = run(model, view)
+
+    assert len(model.received) == 3
+    assert record.outcome is Outcome.STEP_LIMIT
+    assert record.pick is None
+
+
+def test_a_budget_stop_before_the_decide_call_ends_the_run_budget(view: FeedView) -> None:
+    price = ModelPrice(input=Decimal("0.50"), output=Decimal("2.00"))
+    prices = PRICES.model_copy(update={"models": {"groq:test-model": price}})
+    gateway = Gateway(budget=RunBudget(Decimal("0.001")), max_output_tokens=100)
+    # The plan call costs 1000 × $0.50 + 150 × $2.00 per million tokens: $0.0008. The decide
+    # call's estimate is then more than the $0.0002 left under the cap.
+    first = plan(width_at_most(45))
+    first.usage_metadata = {"input_tokens": 1000, "output_tokens": 150, "total_tokens": 1150}
+    model = ScriptedChatModel(replies=[first, pick("DW-001")])
+
+    record = run_workflow(
+        model,
+        MODEL,
+        PROMPT,
+        MISSION,
+        view,
+        prices=prices,
+        clock=fake_clock(),
+        timer=fake_timer(),
+        gateway=gateway,
+    )
+
+    assert len(model.received) == 1
+    assert record.outcome is Outcome.BUDGET
+    assert len(record.steps) == 1
+    assert record.error is not None
+    assert "budget" in record.error

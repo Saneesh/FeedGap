@@ -4,6 +4,7 @@ import json
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from langchain_core.messages import HumanMessage, SystemMessage
 from scripted_model import ScriptedChatModel, tool_reply
 from test_agent_run import MISSION, MODEL, fake_clock, fake_timer
@@ -217,3 +218,31 @@ def test_a_budget_stop_before_the_decide_call_ends_the_run_budget(view: FeedView
     assert len(record.steps) == 1
     assert record.error is not None
     assert "budget" in record.error
+
+
+def test_an_error_of_a_raise_on_type_leaves_the_graph_unwrapped(view: FeedView) -> None:
+    # The swarm passes its daily rate limit here, to stop the batch rather than end the run.
+    model = ScriptedChatModel(replies=[ValueError("daily limit")])
+
+    with pytest.raises(ValueError, match="daily limit"):
+        run_workflow(
+            model,
+            MODEL,
+            PROMPT,
+            MISSION,
+            view,
+            clock=fake_clock(),
+            timer=fake_timer(),
+            raise_on=(ValueError,),
+        )
+
+
+def test_a_failed_plan_call_ends_the_run_error_with_no_step(view: FeedView) -> None:
+    model = ScriptedChatModel(replies=[ValueError("server down")])
+
+    record = run(model, view)
+
+    assert record.outcome is Outcome.ERROR
+    assert record.steps == ()
+    assert record.error is not None
+    assert "server down" in record.error

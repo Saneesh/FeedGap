@@ -240,6 +240,13 @@ flowchart LR
 - **decide** binds `submit_pick` alone and sends the request with the listings read.
 - **check** uses the agent's pick rule, plus "must be a candidate".
 
+`feedgap shop --runner workflow` takes `--prompt` for the workflow's prompt (`workflow/v1` by
+default). In `feedgap swarm`, `--prompt` is the agent's prompt and workflow cells always run
+`workflow/v1`, so one batch with `--runner both` compares the two shoppers each on its own prompt.
+A workflow run makes at most 3 model calls (plan, decide, one retry), which the header shows as its
+step limit. `feedgap runs show` prints a run's runner with its versions. The swarm dry run names each
+runner's prompt and counts at most 3 calls for a workflow cell.
+
 The tool calls made by code are recorded under the plan step, so a workflow run has the same record,
 spans and log lines as an agent run. The prompt is one file, `src/feedgap/prompts/workflow/v1.md`,
 with a `## Plan` and a `## Decide` section, and its ID `workflow/v1` is recorded. A persona's text is

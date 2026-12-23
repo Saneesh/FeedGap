@@ -51,6 +51,7 @@ from feedgap.shop.agent import (
 )
 from feedgap.shop.missions import Mission, MissionError, load_missions
 from feedgap.shop.view import FeedView
+from feedgap.shop.workflow import WORKFLOW_PROMPT_ID, run_workflow, workflow_sections
 from feedgap.swarm.plan import (
     Cell,
     Plan,
@@ -82,7 +83,9 @@ class _Setup:
     products: tuple[Product, ...]
     packs: Mapping[str, CategoryPack]
     missions: Mapping[str, Mission]
+    # The agent's prompt, and the workflow's when the plan runs the workflow.
     prompt: Prompt
+    workflow_prompt: Prompt | None
     # The plan's personas, loaded; a cell with no persona has none.
     personas: Mapping[str, Prompt]
     settings: Settings
@@ -112,7 +115,11 @@ def swarm(
         DEFAULT_MAX_STEPS
     ),
     prompt_id: Annotated[
-        str, typer.Option("--prompt", help="The shopper prompt version, such as shopper/v2.")
+        str,
+        typer.Option(
+            "--prompt",
+            help="The agent's prompt version, such as shopper/v2. Workflow cells run workflow/v1.",
+        ),
     ] = SHOPPER_PROMPT_ID,
     store: Annotated[Path, typer.Option("--store", help="The run store file.")] = (
         DEFAULT_STORE_PATH
@@ -252,8 +259,6 @@ def _cell_of(record: RunRecord) -> Cell:
 
 def _check_runnable(setup: _Setup, *, allow_unpriced: bool) -> None:
     """Fail before any model call for a plan that can't run yet, or can't be capped."""
-    if "workflow" in setup.plan.runners:
-        _fail("The workflow runner is not available yet. Use --runner agent.")
     if setup.price is None and not allow_unpriced:
         _fail(
             f"The model {setup.plan.model} has no price, so its cost can't be known or capped. "
@@ -340,18 +345,40 @@ def _cell_runner(
         # Each run builds its own client and its own view of the feed: the view's search index
         # belongs to this run's thread alone.
         model = chat_model_for(Role.PERSONA, setup.settings)
+        mission = setup.missions[cell.mission_id]
+        view = FeedView.of(setup.products, setup.packs)
+        persona = setup.personas[cell.persona_id] if cell.persona_id else None
+        if cell.runner == "workflow":
+            # `_prepare` loads the workflow prompt whenever the plan has workflow cells.
+            assert setup.workflow_prompt is not None
+            return run_workflow(
+                model,
+                setup.model_ref,
+                setup.workflow_prompt,
+                mission,
+                view,
+                prices=setup.prices,
+                telemetry=telemetry,
+                embedder=embedder,
+                reranker=reranker,
+                persona=persona,
+                gateway=gateway,
+                batch_id=batch_id,
+                repeat=cell.repeat,
+                raise_on=(RateLimited,),
+            )
         return run_shopper(
             model,
             setup.model_ref,
             setup.prompt,
-            setup.missions[cell.mission_id],
-            FeedView.of(setup.products, setup.packs),
+            mission,
+            view,
             max_steps=max_steps,
             prices=setup.prices,
             telemetry=telemetry,
             embedder=embedder,
             reranker=reranker,
-            persona=setup.personas[cell.persona_id] if cell.persona_id else None,
+            persona=persona,
             gateway=gateway,
             batch_id=batch_id,
             repeat=cell.repeat,
@@ -389,6 +416,10 @@ def _prepare(feed: Path, prompt_id: str, plan_from: PlanFrom) -> _Setup:
             frozenset(product.category for product in products),
         )
         personas_loaded = {p: load_persona(p) for p in plan.personas if p is not None}
+        workflow_prompt = load_prompt(WORKFLOW_PROMPT_ID) if "workflow" in plan.runners else None
+        if workflow_prompt is not None:
+            # Refuses a prompt without the plan and decide sections, before any model call.
+            workflow_sections(workflow_prompt)
     except (FeedError, PromptError, MissionError, PlanError, PersonaError) as error:
         _fail(str(error))
     except ConfigError as error:
@@ -402,6 +433,7 @@ def _prepare(feed: Path, prompt_id: str, plan_from: PlanFrom) -> _Setup:
         packs=packs,
         missions=known_missions,
         prompt=prompt,
+        workflow_prompt=workflow_prompt,
         personas=personas_loaded,
         settings=settings,
         model_ref=model_ref,

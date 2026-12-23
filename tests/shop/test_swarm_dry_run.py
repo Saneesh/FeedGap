@@ -129,17 +129,6 @@ def test_an_unknown_name_fails_before_any_model(
     assert named in result.output
 
 
-def test_the_workflow_runner_is_not_available_yet(
-    monkeypatch: pytest.MonkeyPatch, feed: Path
-) -> None:
-    refuse_model(monkeypatch)
-
-    result = runner.invoke(cli.app, ["swarm", "--feed", str(feed), "--runner", "workflow"])
-
-    assert result.exit_code != 0
-    assert "not available yet" in result.output
-
-
 def test_a_dishwasher_feed_plans_only_dishwasher_missions_and_says_what_it_skipped(
     monkeypatch: pytest.MonkeyPatch, feed: Path
 ) -> None:

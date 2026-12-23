@@ -47,6 +47,12 @@ from feedgap.shop.report import (
     search_description,
 )
 from feedgap.shop.view import FeedView
+from feedgap.shop.workflow import (
+    WORKFLOW_MAX_CALLS,
+    WORKFLOW_PROMPT_ID,
+    run_workflow,
+    workflow_sections,
+)
 from feedgap.swarm.command import swarm_app
 from feedgap.synth.answer_key import AnswerKeyError, read_answer_key
 from feedgap.synth.write import DEFAULT_COUNT, DEFAULT_OUT, DEFAULT_SEED, write_catalog
@@ -146,16 +152,27 @@ def shop(
     ),
     store: StoreOption = DEFAULT_STORE_PATH,
     prompt_id: Annotated[
-        str, typer.Option("--prompt", help="The shopper prompt version, such as shopper/v1.")
-    ] = SHOPPER_PROMPT_ID,
+        str | None,
+        typer.Option(
+            "--prompt",
+            help="The prompt version, such as shopper/v1 (default: shopper/v2 for the agent, "
+            "workflow/v1 for the workflow).",
+        ),
+    ] = None,
     persona_id: Annotated[
         str | None,
         typer.Option("--persona", help="A shopping style, such as careful/v1 (default: none)."),
     ] = None,
+    runner: Annotated[
+        str,
+        typer.Option(help="agent (the model chooses each step) or workflow (fixed steps)."),
+    ] = "agent",
 ) -> None:
     """Run one AI shopper on a mission. Calls the configured persona model (one call per step)."""
     # Everything that can be wrong is checked first, so a bad mission, feed or setting never costs
     # a model call.
+    if runner not in ("agent", "workflow"):
+        _fail(f"Unknown runner {runner!r}. Give agent or workflow.")
     packs = load_packs()
     missions = load_missions(packs=packs)
     mission = missions.get(mission_id)
@@ -170,7 +187,11 @@ def shop(
         settings = load_settings()
         telemetry_settings = load_telemetry_settings()
         gateway_settings = load_gateway_settings()
-        prompt = load_prompt(prompt_id)
+        default_prompt = WORKFLOW_PROMPT_ID if runner == "workflow" else SHOPPER_PROMPT_ID
+        prompt = load_prompt(prompt_id or default_prompt)
+        if runner == "workflow":
+            # Refuses a prompt without the plan and decide sections, before any model call.
+            workflow_sections(prompt)
         persona = load_persona(persona_id) if persona_id is not None else None
         retrieval_settings = load_retrieval_settings()
         # A local model loads (and, the first time, downloads) here, before any chat model call.
@@ -188,25 +209,43 @@ def shop(
     budget = budget_description(
         gateway_settings.run_budget, prices.price_for(model_ref.provider, model_ref.model_id)
     )
-    header = run_header(mission, model_ref, prompt.id, max_steps, search, persona_id, budget)
+    # A workflow run's steps are fixed, so `--max-steps` doesn't apply to it.
+    steps = WORKFLOW_MAX_CALLS if runner == "workflow" else max_steps
+    header = run_header(mission, model_ref, prompt.id, steps, search, persona_id, budget, runner)
     typer.echo("\n".join(header))
     tracing = setup_tracing(telemetry_settings)
     try:
         with log_to_file(store.parent / LOG_FILE_NAME, telemetry_settings.log_level):
-            record = run_shopper(
-                model,
-                model_ref,
-                prompt,
-                mission,
-                view,
-                max_steps=max_steps,
-                prices=prices,
-                telemetry=tracing.telemetry,
-                embedder=embedder,
-                reranker=reranker,
-                persona=persona,
-                gateway=build_gateway(gateway_settings),
-            )
+            gateway = build_gateway(gateway_settings)
+            if runner == "workflow":
+                record = run_workflow(
+                    model,
+                    model_ref,
+                    prompt,
+                    mission,
+                    view,
+                    prices=prices,
+                    telemetry=tracing.telemetry,
+                    embedder=embedder,
+                    reranker=reranker,
+                    persona=persona,
+                    gateway=gateway,
+                )
+            else:
+                record = run_shopper(
+                    model,
+                    model_ref,
+                    prompt,
+                    mission,
+                    view,
+                    max_steps=max_steps,
+                    prices=prices,
+                    telemetry=tracing.telemetry,
+                    embedder=embedder,
+                    reranker=reranker,
+                    persona=persona,
+                    gateway=gateway,
+                )
     finally:
         # Send the spans still queued, waiting at most a few seconds, even if the run raised.
         tracing.close()

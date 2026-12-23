@@ -29,6 +29,7 @@ def run_header(
     search: str = "keyword only, no reranker",
     persona_id: str | None = None,
     budget: str = "none",
+    runner: str = "agent",
 ) -> list[str]:
     """What is about to run, printed before the first model call."""
     return [
@@ -37,6 +38,7 @@ def run_header(
         f"Model:    {model.provider}:{model.model_id}",
         f"Prompt:   {prompt_id}",
         f"Persona:  {persona_id or 'none'}",
+        f"Runner:   {runner}",
         f"Steps:    at most {max_steps}",
         f"Search:   {search}",
         f"Budget:   {budget}",
@@ -88,8 +90,9 @@ def run_cost_lines(record: RunRecord) -> list[str]:
 
 
 def run_version_lines(record: RunRecord) -> list[str]:
-    """What the run was made with: prompt and tool fingerprints, code and price file versions."""
+    """What the run was made with: runner, prompt and tool fingerprints, code and price versions."""
     return [
+        f"Runner:   {record.runner}",
         f"Prompt:   {record.prompt_id}, fingerprint {record.prompt_fingerprint}",
         f"Tools:    fingerprint {record.tools_fingerprint}",
         f"Code:     {record.code_version}",

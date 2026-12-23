@@ -83,6 +83,9 @@ TEXT_SEARCH_BELOW = 3
 # How many picks the decide step may make: the first, and one more after a rejection.
 MAX_PICKS = 2
 
+# The most model calls a workflow run makes: the plan, then each pick. Its fixed step limit.
+WORKFLOW_MAX_CALLS = 1 + MAX_PICKS
+
 # The headings that split the workflow prompt, in the order the steps use them.
 _SECTIONS = ("Plan", "Decide")
 # `re.MULTILINE` makes `^` match at the start of every line, not only the first.

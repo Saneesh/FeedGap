@@ -134,6 +134,22 @@ with the line `prompt: <name>/v1`. FeedGap finds personas by listing that folder
 the new one straight away. To change a persona, add `v2.md` rather than editing `v1.md`, so a recorded
 persona ID always means the same text.
 
+### Agent or workflow
+
+`--runner` chooses how the shopper is built. The default, `agent`, lets the model choose each tool
+call, up to the step limit. `workflow` fixes the steps in code: one model call plans the search
+(category, filters, words), code searches and reads up to 5 listings, and one more call picks, with
+one retry if the pick isn't one of those listings. It makes at most 3 model calls and can't search
+again with other words, so it is cheaper and more predictable, but can lose a product the agent
+would find. Its prompt is `workflow/v1`. **This calls the persona model**, as above:
+
+```bash
+uv run feedgap shop shallow-washer --runner workflow
+```
+
+`feedgap swarm --runner both` runs every cell with each runner, so `feedgap runs --by runner` compares
+them on the same feed.
+
 ## Run a swarm
 
 A swarm runs many shoppers as one batch: every persona on every mission, as many times as you ask,

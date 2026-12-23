@@ -9,6 +9,7 @@ from feedgap.pricing.cost import decimal_text
 from feedgap.runs.store import BatchStatus
 from feedgap.runs.summary import cache_share_text, summarise
 from feedgap.shop.agent import Outcome, RunRecord
+from feedgap.shop.workflow import WORKFLOW_MAX_CALLS, WORKFLOW_PROMPT_ID
 from feedgap.swarm.plan import Estimate, FeedMissions, Plan, categories_text
 
 
@@ -41,8 +42,8 @@ def dry_run_lines(
         *([skipped] if skipped else []),
         f"Runners:     {', '.join(plan.runners)}",
         f"Model:       {plan.model}",
-        f"Prompt:      {plan.prompt_id}",
-        f"Most calls:  {cells * max_steps} ({cells} cells × at most {max_steps} steps)",
+        f"Prompt:      {_prompts_text(plan)}",
+        f"Most calls:  {_most_calls_text(plan, max_steps)}",
         f"Estimate:    {_estimate_text(estimate, settings.run_budget)}",
         f"Run cap:     {_dollars(settings.run_budget)}",
         f"Batch cap:   {_dollars(settings.batch_budget)}",
@@ -50,6 +51,30 @@ def dry_run_lines(
         "Nothing was run or saved.",
     ]
     return lines
+
+
+def _prompts_text(plan: Plan) -> str:
+    """The prompt each runner uses: the agent's is `plan.prompt_id`, the workflow's is fixed."""
+    prompts = {"agent": plan.prompt_id, "workflow": WORKFLOW_PROMPT_ID}
+    if len(plan.runners) == 1:
+        return prompts[plan.runners[0]]
+    return ", ".join(f"{prompts[runner]} ({runner})" for runner in plan.runners)
+
+
+def _most_calls_text(plan: Plan, max_steps: int) -> str:
+    """The most model calls: up to `max_steps` per agent cell, and a fixed few per workflow cell."""
+    counts = Counter(cell.runner for cell in plan.cells())
+    if set(counts) == {"agent"}:
+        cells = counts["agent"]
+        return f"{cells * max_steps} ({_count(cells, 'cell')} × at most {max_steps} steps)"
+    agent = counts["agent"]
+    workflow = counts["workflow"]
+    parts = [
+        *([f"{_count(agent, 'agent cell')} × at most {max_steps} steps"] if agent else []),
+        f"{_count(workflow, 'workflow cell')} × at most {WORKFLOW_MAX_CALLS} calls",
+    ]
+    total = agent * max_steps + workflow * WORKFLOW_MAX_CALLS
+    return f"{total} ({' + '.join(parts)})"
 
 
 def _shape(plan: Plan) -> str:

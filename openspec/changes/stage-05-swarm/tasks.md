@@ -78,7 +78,7 @@ a network connection: clocks, sleeps, random sources and models are fakes.
   - how to run it, what was left out, and one exercise (for example, add a persona and compare its losses).
 
   Verify: the steps that need no chat model run as written.
-- [ ] 8.3 Add draft entries to `docs/decisions.md` for this stage's decisions, each with the alternatives considered:
+- [x] 8.3 Add draft entries to `docs/decisions.md` for this stage's decisions, each with the alternatives considered:
   - a gateway module, not a service;
   - retries that read the provider's error;
   - the sliding-window limiter;

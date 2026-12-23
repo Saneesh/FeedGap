@@ -631,3 +631,213 @@ One entry per real decision: what was chosen, what else was considered, and why.
 - **Why:** each piece can be read in one sitting and tested alone. Building from a `FeedView` would
   make `retrieval` and `shop` import each other. `evaluate.py` was added beside `report.py`, so the
   report holds only text.
+
+## Stage 5: Swarm
+
+### A gateway module, not a gateway service (draft)
+
+- **Chosen:** `src/feedgap/gateway/`, one `Gateway` per process shared by every run. Every model call
+  goes through `Gateway.call`, which holds the retries, the rate limiter, the response cache, the
+  prices and each run's budget. The model client is built with `max_retries=0`, so only the gateway
+  retries. Its clock, sleep and random source are injected.
+- **Considered:** a LiteLLM proxy or Portkey; LangChain's `InMemoryRateLimiter` and `set_llm_cache`;
+  `tenacity` for retries.
+- **Why:** a swarm makes hundreds of calls from several threads on a rate-limited free tier, so it
+  needs one place that retries, limits and records each call. A proxy is a server on an 8 GB machine
+  for one user. LangChain's limiter counts requests but not tokens, and its global cache can't put the
+  repeat number in the key. `tenacity` is a dependency for about 30 lines, and its waits are harder to
+  test with a fake clock. Injected time makes every gateway test instant and repeatable.
+
+### Retries that read the provider's error (draft)
+
+- **Chosen:** retry on HTTP 429, on 5xx and on timeouts, reading `status_code` and the `retry-after`
+  header from the exception, without importing `groq`. The wait is `max(retry-after, 1 s × 2^n)` with
+  up to 25% jitter, and there are at most 3 retries. If `retry-after` asks for more than 60 s, that
+  is a daily limit: the call fails at once with `RateLimited`, and the swarm stops for resume.
+- **Considered:** waiting out a daily limit; retrying every error; a fixed backoff that ignores
+  `retry-after`.
+- **Why:** waiting out a daily limit leaves the terminal hanging for hours. A 400 fails the same way
+  every time and wastes attempts. The provider knows when its window frees, so its `retry-after`
+  beats our guess. Reading attributes, not classes, means any SDK that builds its errors the same way
+  works unchanged. The stage's live batch hit Groq's daily request limit after 29 runs and stopped
+  cleanly as `rate_limited`, with resume ready.
+
+### A sliding-window rate limiter for requests and tokens (draft)
+
+- **Chosen:** for the last 60 seconds, the limiter keeps each call's start time and tokens. A call
+  waits until both the requests and the tokens in the window, plus its own, fit
+  `FEEDGAP_RATE_RPM` and `FEEDGAP_RATE_TPM`. The pre-call estimate is replaced by the reported tokens
+  when the reply arrives.
+- **Considered:** a token bucket; reacting to 429s only; a limit on requests only.
+- **Why:** Groq states its limits "per minute", and a 60-second window matches that directly. A
+  bucket is about the same code but harder to check against those numbers. Reacting to 429s means
+  every batch starts by being refused. The tokens-per-minute limit was expected to bind first.
+  - **What the live batch showed:** the 100-requests-a-day limit stopped the batch first.
+  - **A follow-up:** the token estimate counts serialised message metadata and the full 1,024 output
+    tokens. It runs several times high, so the batch made about one call a minute. Estimating from
+    what the model reads, with an output figure from recent replies, would fix it.
+
+### A SQLite response cache, keyed by repeat (draft)
+
+- **Chosen:** `data/cache/responses.sqlite`. The key is a SHA-256 over:
+  - the provider, the model and the call settings;
+  - the tools' fingerprint;
+  - the messages;
+  - the run's repeat number.
+
+  A cached hit records the reply's original tokens, cost 0 and `cached`, and reports count cached
+  calls apart.
+- **Considered:** no cache; a semantic (embedding) cache; one JSON file per call; a key without the
+  repeat number.
+- **Why:** temperature 0 is not fully deterministic on Groq, and repeats exist to measure that. A key
+  without the repeat number would make every repeat a copy of the first. Within one repeat, the
+  cache makes a resumed batch free, which is what resume needs. A near-match reply is wrong for a
+  simulation. Thousands of small files have no atomic write.
+
+### Budget caps with a pre-call estimate and batch reservation (draft)
+
+- **Chosen:**
+  - **Per run:** before each call, the gateway estimates its worst cost. That is input at one token
+    per three characters, plus the 1,024-token output cap. It refuses the call if the run's spend
+    plus that estimate would pass `FEEDGAP_RUN_BUDGET` ($0.02).
+  - **Per batch:** the swarm reserves one run cap per running cell. It starts a cell only if spent,
+    plus reserved, plus one more run cap, fits `FEEDGAP_BATCH_BUDGET` ($0.50).
+  - **Unpriced models:** refused unless `--allow-unpriced` is given.
+- **Considered:** checking spend after each call; counting exactly with a tokenizer.
+- **Why:** a cap checked after a call can be passed by that call, and by one run per busy worker.
+  With the estimate and the reservation, both caps hold before money is spent. A tokenizer is a
+  dependency per model family, for an estimate that only needs to be safe. The 72-cell live batch
+  spent $0.023 on 29 runs, well inside both caps.
+
+### Personas as prompt files (draft)
+
+- **Chosen:** shopping styles in `src/feedgap/personas/<name>/v1.md`, loaded with the prompt loader
+  and appended to the shopper prompt under "Your shopping style". There are three to start:
+  `careful`, `hurried` and `text_first`. Personas are found by listing the folder. The run records
+  the persona ID and fingerprint.
+- **Considered:** customer profiles with reworded missions; a step limit or model per persona;
+  personas listed in code.
+- **Why:** real AI shoppers differ in how hard they check, and a feed that loses only to a careful
+  shopper costs the merchant less than one that loses to a hurried one. Rewording missions would
+  change the request as well as the shopper, mixing two causes. A step limit or model per persona
+  changes two things at once. A folder per persona means a new persona is a new file and nothing
+  else, under the same versioned-prompt rule as the shopper prompt.
+
+### One missions file (draft)
+
+- **Chosen:** stage 4's 24 retrieval queries join the 6 missions in `shop/data/missions.json`, 30 in
+  all, with a `core` flag on the original 6. `queries.json` and `RetrievalQuery` go, and retrieval
+  takes `Mission`. A test checks that `feedgap retrieval` gives stage 4's exact numbers. The swarm
+  runs the `core` missions by default.
+- **Considered:** keeping two files; generating missions from the catalog.
+- **Why:** the queries already had customer wording, structured requirements and a relevant product
+  each. Two files would define the same thing twice and drift apart. Generated missions have
+  templated wording. The `core` default keeps a default batch near a free-tier day.
+
+### The workflow shopper as a LangGraph `StateGraph` (draft)
+
+- **Chosen:** a fixed graph with these steps:
+  - **plan:** one forced `make_plan` call;
+  - **search:** filters, then text search if fewer than 3 match;
+  - **read:** up to 5 listings;
+  - **decide:** one `submit_pick` call;
+  - **check:** a pick that isn't a valid candidate gets one retry.
+
+  That is at most 3 model calls, with its own prompt `workflow/v1`. `--runner agent|workflow|both`
+  chooses the shopper. The workflow writes the same record, spans and logs as the agent.
+- **Considered:** plain Python functions; rewriting the agent loop in LangGraph as well.
+- **Why:** "workflow or agent" is a real design choice for an AI shopper, and the swarm measures what
+  each loses on the same feed. LangGraph is the roadmap's orchestrator, and stage 11's pause and
+  resume build on it. Plain functions need no dependency, but would hide the fixed shape. Rewriting
+  the working, tested agent would change two things. The live batch shows the trade-off:
+  - **Workflow:** 2.0 calls and about $0.0006 a run.
+  - **Agent:** 4.7 calls and about $0.0011 a run.
+
+### The swarm on threads with a main-thread writer (draft)
+
+- **Chosen:**
+  - **Cells:** a cell is a persona, mission, repeat and runner.
+  - **Threads:** a `ThreadPoolExecutor` runs the cells. The main thread schedules them under the
+    batch cap and is the only writer to SQLite. Each run builds its own in-memory `FeedView`.
+  - **Feed:** missions are kept only for categories the feed has.
+  - **The plan:** it is stored on the batch.
+  - **How a batch ends:** `done`, `rate_limited`, `stopped` (Ctrl-C) or `budget`.
+  - **Resume:** it runs the cells with no saved run and refuses a different model or feed.
+- **Considered:** asyncio; processes; a job queue (Celery, RQ); LangGraph checkpoints for resume.
+- **Why:** model calls wait on the network, so threads give the parallelism without rewriting the
+  loop, tools and telemetry as async. Processes each need their own memory on 8 GB and a
+  cross-process limiter. A queue needs a broker server. One writer means SQLite never sees two.
+  Checkpoints are stage 11's, and the response cache already makes a resumed run cheap.
+
+### The loss classes, with `shopper_miss` (draft)
+
+- **Chosen:** a pure function over a run record, its mission and stage 4's truth.
+  - **The run's verdict:** `right_pick`, `wrong_pick`, `missed`, `right_no_pick` or `not_judged`.
+    Only an `error` run is `not_judged`, since a step-limit or budget run gave the customer nothing.
+  - **Each product's class:** `won`, `conflict`, `data_loss`, `fair_loss`, `shopper_miss` or
+    `genuine_misfit`. `conflict` comes before `data_loss`.
+  - **The report:** `feedgap losses` reports both, and lists the products losing most to the feed.
+- **Considered:** a model judging each loss; only the roadmap's four classes.
+- **Why:** the answer key already knows which facts are hidden, so a model judge would be paid,
+  unrepeatable and no better. With only four classes, `fair_loss` would also hold fully described
+  products that lost because the shopper picked nothing. `shopper_miss` keeps the shopper's failures
+  apart from the feed's. A conflict comes first because the merchant must say which value is right
+  before anything can be fixed. The list of products losing most is stage 7's work list for the
+  Fixer.
+
+### Run store version 2 with an in-place upgrade (draft)
+
+- **Chosen:** these additions:
+  - **On `runs`:** persona, runner, batch, repeat, merchant and feed fingerprint.
+  - **On `steps`:** attempts, rate-limit wait and cached.
+  - **A new table:** `batches`.
+
+  Opening a version 1 file copies it to `runs.sqlite.v1.bak`, then upgrades it in one transaction. A
+  newer version is refused.
+- **Considered:** refusing version 1 and asking for it to be deleted; a separate file for batches.
+- **Why:** the stage 3 and 4 runs hold the only measured costs, and an upgrade keeps them. The backup
+  makes the upgrade safe to undo. A second file would make every report join two databases.
+
+### The call context and `merchant_id` (draft)
+
+- **Chosen:** a per-run context goes with every gateway call. It holds the run, batch, persona,
+  runner, repeat and merchant, plus the model and tools' fingerprint for the cache key. It goes onto
+  the run span, every log line and the record. The merchant is the feed's single `merchant_id`, and a
+  feed with several is refused.
+- **Considered:** leaving `merchant_id` out until a stage uses it.
+- **Why:** the roadmap asks for it now. With it on every call and record, cost and losses per
+  merchant are a report away, and stage 13 can describe attribution per merchant without changing
+  the schema.
+
+### The provider's prompt cache: a stable prefix, measured (draft)
+
+- **Chosen:** keep tool schemas and the shopper prompt first and unchanged, then the persona, the
+  mission and the history, with no ID or time in any of them. Tests check that each call extends the
+  last unchanged. `feedgap runs` and the batch summary show the share of input read from Groq's
+  cache.
+- **Considered:** moving the persona out of the system message; a routing key like OpenAI's
+  `prompt_cache_key`; compacting the history.
+- **Why:** Groq bills cached input at half price. The prefix is the only part FeedGap controls.
+  Moving the persona could change the shopper's behaviour, and needs an eval, not a guess. Groq
+  documents no routing key. A run is at most 8 steps, too short to need compacting. The live batch
+  read 27% of the agent's input from the cache, and 4% of the workflow's, whose two calls share
+  less.
+
+### Production mapping for the swarm (draft)
+
+- **Chosen:** local stand-ins, each named against a production component:
+
+  | FeedGap now | Production stand-in |
+  |---|---|
+  | The gateway module | An LLM gateway: LiteLLM, Portkey or Kong AI Gateway |
+  | The in-process limiter | Gateway quotas, or a token bucket in Redis |
+  | The SQLite response cache | An exact-match cache in Redis, keyed per tenant |
+  | Run and batch caps | Per-key or per-team budgets with spend alerts |
+  | The call context | Request metadata for attribution |
+  | The thread pool and scheduler | Workers on a job queue: Celery, Temporal or Ray |
+  | Batches and resume | Durable workflow state with idempotent jobs |
+  | `feedgap losses` | An offline analytics job |
+- **Considered:** running a real gateway, Redis or a job queue locally.
+- **Why:** each is a server or container that the 8 GB machine can't spare, for one user on one
+  provider. The mapping says what each piece would become, and the code keeps the same seams (one
+  call point, one context, one writer).

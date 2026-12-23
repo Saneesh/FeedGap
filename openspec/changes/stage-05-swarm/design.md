@@ -242,9 +242,22 @@ spans and log lines as an agent run. The prompt is one file, `src/feedgap/prompt
 with a `## Plan` and a `## Decide` section, and its ID `workflow/v1` is recorded. A persona's text is
 appended to both system messages.
 
-The LangGraph API (`StateGraph`, `add_node`, `add_edge`, `add_conditional_edges`, `START`, `END`,
-`compile`, `invoke`) is checked against the installed version's documentation when the dependency is
-added.
+The LangGraph API, checked on 2026-12-23 against the Graph API docs
+(docs.langchain.com/oss/python/langgraph/graph-api) and the installed `langgraph` 1.3.6:
+
+- `from langgraph.graph import END, START, StateGraph`.
+- The state is a `TypedDict`. A node returns a partial update, a dict of only the keys it changes; a
+  key is replaced unless it has a reducer, such as `Annotated[list[str], operator.add]`, which adds
+  the update to the list.
+- `add_node(name, function)`; the name may be left out, and is then the function's name.
+- `add_edge(START, "plan")` sets the entry, `add_edge("check", END)` a finish; `set_entry_point` is
+  not used in the docs.
+- `add_conditional_edges(source, routing_function, path_map=None)`: the routing function takes the
+  state and returns the next node's name (or `END`); the optional dict maps its return values to
+  nodes. A node has either static edges or conditional ones, never both.
+- `compile()` must run before `invoke`. `invoke(input, config=None)` returns the final state as a
+  dict. `recursion_limit` is a top-level config key, 10,007 super-steps by default since 1.1.4;
+  passing it raises `GraphRecursionError`. The workflow's own retry rule ends a run long before that.
 
 **Why the problem needs it:** "workflow or agent" is a real design choice for an AI shopper. A
 workflow is cheaper and predictable (2 to 3 calls), but can't adapt, for example by searching again

@@ -5,7 +5,7 @@ feed or setting never costs a model call.
 """
 
 import uuid
-from collections.abc import Callable, Mapping, Set
+from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from pathlib import Path
@@ -18,11 +18,18 @@ from feedgap.config.errors import ConfigError
 from feedgap.config.model_ref import ModelRef
 from feedgap.config.roles import Role
 from feedgap.config.settings import Settings, load_settings
+from feedgap.feed.identity import feed_fingerprint
 from feedgap.feed.jsonl import FeedError, import_feed
 from feedgap.gateway.build import build_gateway
 from feedgap.gateway.gateway import Gateway
 from feedgap.gateway.retry import RateLimited
 from feedgap.gateway.settings import GatewaySettings, load_gateway_settings
+from feedgap.losses.report import (
+    AnswerKeyMissing,
+    judge_runs,
+    loss_summary_lines,
+    read_truth,
+)
 from feedgap.models.clients import chat_model_for
 from feedgap.packs.pack import CategoryPack, load_packs
 from feedgap.personas.loader import PersonaError, load_persona, persona_ids
@@ -83,6 +90,8 @@ class _Setup:
     products: tuple[Product, ...]
     packs: Mapping[str, CategoryPack]
     missions: Mapping[str, Mission]
+    # Read only after the batch, to judge its runs: a batch can run on a feed with no key.
+    answer_key: Path
     # The agent's prompt, and the workflow's when the plan runs the workflow.
     prompt: Prompt
     workflow_prompt: Prompt | None
@@ -102,6 +111,9 @@ def swarm(
     feed: Annotated[Path, typer.Option(help="JSON Lines feed the shoppers search.")] = (
         DEFAULT_OUT / "feed.jsonl"
     ),
+    answer_key: Annotated[
+        Path, typer.Option(help="Answer key the batch summary judges the runs against.")
+    ] = DEFAULT_OUT / "answer_key.json",
     personas: Annotated[
         str | None,
         typer.Option(help="Comma-separated persona IDs (default: every persona folder)."),
@@ -157,7 +169,7 @@ def swarm(
         )
         return plan, skipped_line(chosen)
 
-    setup = _prepare(feed, prompt_id, plan_from)
+    setup = _prepare(feed, answer_key, prompt_id, plan_from)
     if dry_run:
         stored = _stored_costs(store, setup.plan.model)
         run_cap = setup.gateway_settings.run_budget if setup.price else None
@@ -191,6 +203,9 @@ def resume(
     feed: Annotated[Path, typer.Option(help="JSON Lines feed the shoppers search.")] = (
         DEFAULT_OUT / "feed.jsonl"
     ),
+    answer_key: Annotated[
+        Path, typer.Option(help="Answer key the batch summary judges the runs against.")
+    ] = DEFAULT_OUT / "answer_key.json",
     max_steps: Annotated[int, typer.Option(min=1, help="Most model calls a run may make.")] = (
         DEFAULT_MAX_STEPS
     ),
@@ -232,7 +247,7 @@ def resume(
             )
         return stored_plan, None
 
-    setup = _prepare(feed, stored_plan.prompt_id, same_plan)
+    setup = _prepare(feed, answer_key, stored_plan.prompt_id, same_plan)
     done = {_cell_of(run) for run in run_store.batch_runs(batch_id)}
     missing = tuple(cell for cell in stored_plan.cells() if cell not in done)
     if not missing:
@@ -284,7 +299,7 @@ def _run_and_report(
     summary = batch_summary_lines(
         batch.batch_id, result.status, len(setup.plan.cells()), runs, result.cost
     )
-    typer.echo("\n".join(summary + _stop_lines(batch.batch_id, result)))
+    typer.echo("\n".join(summary + _loss_lines(setup, runs) + _stop_lines(batch.batch_id, result)))
     # A batch stopped at its cap or by a rate limit did what it could; a run that ended `error`
     # is a failed command. Ctrl-C gives 130, the usual code for an interrupted command.
     if result.status is BatchStatus.STOPPED:
@@ -395,7 +410,7 @@ def _cell_runner(
 PlanFrom = Callable[[Mapping[str, Mission], str, str, Set[str]], tuple[Plan, str | None]]
 
 
-def _prepare(feed: Path, prompt_id: str, plan_from: PlanFrom) -> _Setup:
+def _prepare(feed: Path, answer_key: Path, prompt_id: str, plan_from: PlanFrom) -> _Setup:
     """Check the feed, the settings and the prompt, and build the plan. Fails naming a problem."""
     if not feed.is_file():
         _fail(f"There is no feed at {feed}. Run `feedgap data generate` to make one.")
@@ -432,6 +447,7 @@ def _prepare(feed: Path, prompt_id: str, plan_from: PlanFrom) -> _Setup:
         products=products,
         packs=packs,
         missions=known_missions,
+        answer_key=answer_key,
         prompt=prompt,
         workflow_prompt=workflow_prompt,
         personas=personas_loaded,
@@ -442,6 +458,16 @@ def _prepare(feed: Path, prompt_id: str, plan_from: PlanFrom) -> _Setup:
         prices=prices,
         price=prices.price_for(model_ref.provider, model_ref.model_id),
     )
+
+
+def _loss_lines(setup: _Setup, runs: Sequence[RunRecord]) -> list[str]:
+    """The batch's verdicts and loss classes, or why its runs can't be judged."""
+    try:
+        truth = read_truth(setup.products, setup.answer_key, setup.packs)
+    except AnswerKeyMissing as error:
+        return [f"Losses:   not judged: {error}"]
+    fingerprint = feed_fingerprint(setup.products)
+    return loss_summary_lines(judge_runs(runs, setup.missions, truth, fingerprint))
 
 
 def _stop_lines(batch_id: str, result: BatchResult) -> list[str]:

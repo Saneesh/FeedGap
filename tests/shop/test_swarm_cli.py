@@ -360,3 +360,40 @@ def test_the_log_has_the_batch_events(monkeypatch: pytest.MonkeyPatch, feed: Pat
     assert finished["status"] == "done"
     assert finished["runs_saved"] == 2
     assert finished["cost"] == "0.0014"
+
+
+def _write_empty_answer_key(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    key = {"format_version": 1, "seed": 7, "product_count": 2, "problems": []}
+    path.write_text(json.dumps(key), encoding="utf-8")
+
+
+def test_the_summary_shows_the_verdicts_and_loss_classes(
+    monkeypatch: pytest.MonkeyPatch, feed: Path, tmp_path: Path
+) -> None:
+    calls = iter(range(1, 100))
+    # Three cells pick DW-001, which fits; the fourth picks nothing.
+    model_per_cell(monkeypatch, lambda: [tool_reply(PICK if next(calls) < 4 else NO_PICK)])
+    key = tmp_path / "key" / "answer_key.json"
+    _write_empty_answer_key(key)
+
+    args = ["swarm", "--feed", str(feed), "--answer-key", str(key), *FOUR_CELLS, "--workers", "1"]
+    result = runner.invoke(cli.app, [*args, "--allow-unpriced"])
+
+    assert result.exit_code == 0, result.output
+    assert "Verdicts: right_pick 3, missed 1" in result.stdout
+    # DW-001 fits and is fully described; DW-002 is 60 cm wide.
+    assert "Losses:   won 3, shopper_miss 1, genuine_misfit 4" in result.stdout
+
+
+def test_without_an_answer_key_the_summary_says_the_runs_are_not_judged(
+    monkeypatch: pytest.MonkeyPatch, feed: Path
+) -> None:
+    model_per_cell(monkeypatch)
+
+    args = ["swarm", "--feed", str(feed), *FOUR_CELLS, "--workers", "1", "--allow-unpriced"]
+    result = runner.invoke(cli.app, args)
+
+    assert result.exit_code == 0, result.output
+    missing = Path("data") / "generated" / "answer_key.json"
+    assert f"Losses:   not judged: There is no answer key at {missing}." in result.stdout

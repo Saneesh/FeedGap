@@ -336,6 +336,10 @@ filters, leaves out runs whose feed fingerprint differs, and prints:
 - the products losing most to `data_loss` and `conflict`, with their hidden fields and kinds. That
   list is stage 7's work list for the Fixer.
 
+The swarm's batch summary adds the verdict and class counts. It reads the answer key
+(`--answer-key`) only after the batch, and without one it prints that the runs are not judged rather
+than failing: the batch has already run, and a feed need not have a key.
+
 The **feed fingerprint** is a SHA-256 of the products' canonical JSON, not of the file's bytes, so
 the same products give the same fingerprint however the file is formatted.
 

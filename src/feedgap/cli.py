@@ -9,9 +9,17 @@ import typer
 from feedgap.config.errors import ConfigError
 from feedgap.config.roles import Role
 from feedgap.config.settings import Settings, load_settings
+from feedgap.feed.identity import feed_fingerprint
 from feedgap.feed.jsonl import FeedError, import_feed
 from feedgap.gateway.build import build_gateway
 from feedgap.gateway.settings import load_gateway_settings
+from feedgap.losses.report import (
+    AnswerKeyMissing,
+    LossGroup,
+    judge_runs,
+    losses_report,
+    read_truth,
+)
 from feedgap.models.clients import chat_model_for
 from feedgap.packs.pack import load_packs
 from feedgap.personas.loader import PersonaError, load_persona
@@ -377,6 +385,43 @@ def runs(
     # A store that doesn't exist yet has no runs; reading it shouldn't create it.
     records = _open_store(store).select(run_filter) if store.exists() else ()
     typer.echo("\n".join(runs_report(records, fields)))
+
+
+@app.command("losses")
+def losses(
+    batch: Annotated[str | None, typer.Option(help="Only runs of this swarm batch.")] = None,
+    by: Annotated[
+        list[LossGroup] | None,
+        typer.Option(help="Group by this field; give it twice for two levels."),
+    ] = None,
+    feed: Annotated[Path, typer.Option(help="JSON Lines feed the runs searched.")] = (
+        DEFAULT_OUT / "feed.jsonl"
+    ),
+    answer_key: Annotated[
+        Path, typer.Option(help="Answer key with each product's true values.")
+    ] = DEFAULT_OUT / "answer_key.json",
+    store: StoreOption = DEFAULT_STORE_PATH,
+) -> None:
+    """Why products lose: each run's verdict and each product's loss class. Calls no model.
+
+    Runs on another feed are left out, since their products' true values could differ.
+    """
+    fields = by or []
+    if len(fields) > 2:
+        _fail("Give --by at most twice.")
+    if not feed.is_file():
+        _fail(f"There is no feed at {feed}. Run `feedgap data generate` to make one.")
+    packs = load_packs()
+    try:
+        products = import_feed(feed)
+        truth = read_truth(products, answer_key, packs)
+        known = load_missions(packs=packs)
+    except (FeedError, AnswerKeyMissing, MissionError) as error:
+        _fail(str(error))
+    # A store that doesn't exist yet has no runs; reading it shouldn't create it.
+    records = _open_store(store).select(RunFilter(batch=batch)) if store.exists() else ()
+    selection = judge_runs(records, known, truth, feed_fingerprint(products))
+    typer.echo("\n".join(losses_report(selection, fields)))
 
 
 @runs_app.command("show")

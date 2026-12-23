@@ -208,6 +208,37 @@ model or feed. It uses the current caps, so a batch stopped at its cap can be fi
 `FEEDGAP_BATCH_BUDGET`. The command exits 0 for `done`, `budget` and `rate_limited`, 130 for
 `stopped`, and 1 when a run ended `error`.
 
+## Why products lose
+
+A shopper that picks the wrong product, or none, may have been let down by the feed or by its own
+search. `feedgap losses` tells the two apart with the answer key, which knows each product's true
+values. **It calls no model**:
+
+```bash
+uv run feedgap losses --batch <batch-id> --by persona
+```
+
+Each run gets a verdict: `right_pick`, `wrong_pick`, `missed` (it picked nothing while a product
+fitted), `right_no_pick`, or `not_judged` for a run that ended `error`. A run stopped at the step
+limit or the budget cap picked nothing, and is judged as such. Each product in the mission's category
+then gets one class in that run:
+
+| Class | The product | Who can fix it |
+| --- | --- | --- |
+| `won` | fits, and was picked | nobody needs to |
+| `conflict` | fits, but the feed states a required fact wrongly, against its own text | the merchant, who must say which value is right |
+| `data_loss` | fits, but the feed hides a required fact (only in the text or the image, a wrong unit, or nowhere) | a feed fix |
+| `fair_loss` | fits and is fully described; another product that fits was picked | nobody: a fair choice |
+| `shopper_miss` | fits and is fully described; nothing that fits was picked | the shopper |
+| `genuine_misfit` | doesn't fit | nobody: passing it over is right |
+
+The report counts each, for every group given with `--by persona`, `runner` or `mission` (up to
+two), then lists the products losing most to `conflict` and `data_loss`, with the fields the feed
+hides and how. That list is the work for the Fixer in a later stage. Runs on another feed (such as
+one generated with another seed) are left out and counted, since their true values could differ. The
+swarm's batch summary ends with the same verdicts and classes, when it finds the answer key
+(`--answer-key`, default `data/generated/answer_key.json`).
+
 ## Trace and compare runs
 
 Every `feedgap shop` run is recorded three ways:

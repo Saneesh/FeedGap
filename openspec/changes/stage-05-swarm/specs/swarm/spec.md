@@ -21,6 +21,22 @@ mission SHALL fail before any model call, naming it.
 - **WHEN** it runs with `--missions slim-quiet-dishwasher --repeats 2 --runner both --dry-run`
 - **THEN** it plans 12 cells: 3 personas × 1 mission × 2 repeats × 2 runners
 
+### Requirement: Missions follow the feed
+The plan SHALL keep only missions whose category has products in the feed. With `core` or `all`, a
+mission of a category the feed lacks SHALL be skipped and the skip printed. A mission named in a list
+whose category the feed lacks SHALL fail before any model call, naming it and the category. A plan
+left with no mission SHALL fail before any model call.
+
+#### Scenario: A feed with one category
+- **WHEN** `feedgap swarm --dry-run` runs on a feed of dishwashers only, with the three shipped
+  personas
+- **THEN** it plans 6 cells (3 personas × the 2 core dishwasher missions) and says it skipped 4
+  missions because the feed has no refrigerator or washing machine products
+
+#### Scenario: A named mission of a missing category
+- **WHEN** `--missions narrow-fridge-freezer` is given on a feed of dishwashers only
+- **THEN** the command fails before any model call, naming `narrow-fridge-freezer` and `refrigerator`
+
 ### Requirement: Dry run
 `feedgap swarm --dry-run` SHALL print the cell count, the most model calls the batch could make, an
 estimated cost, the run and batch caps, and the configured rate limits, then exit 0 without any model

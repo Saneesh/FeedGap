@@ -261,6 +261,11 @@ Alternatives considered:
 ### 9. The swarm: threads, a main-thread writer, and cells
 
 - A **cell** is (persona ID or none, mission ID, repeat, runner).
+- **Missions follow the feed.** A mission searches one category, so on a feed without products in
+  that category its runs can only fail, cost money, and count as losses the merchant didn't have.
+  `core` and `all` keep only missions of categories the feed has, and the plan prints what it
+  skipped; a mission named outright of a missing category is an error, since the user asked for
+  it. Personas are shopping styles, not categories, so every persona runs every kept mission.
 - The **plan** is stored as JSON on the batch, with the prompt ID, the model and the feed
   fingerprint.
 - `concurrent.futures.ThreadPoolExecutor(workers)` runs cells. The main thread is the scheduler: it

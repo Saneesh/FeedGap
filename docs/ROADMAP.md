@@ -61,7 +61,7 @@ Each stage is one OpenSpec change, one doc in `docs/stages/`, and one git tag.
 | 3 | Tracing | OpenTelemetry, Phoenix, cost per call, prompt versions | 1 |
 | 4 | Retrieval | SQL filters, keyword search (SQLite FTS5), optional embeddings, hybrid ranking, retrieval metrics | 1 |
 | 5 | The swarm | Personas × missions × repeats in parallel, workflow vs agent, a model gateway module (retries, rate limits, caching, cost, a budget cap enforced per run and per batch, telemetry, an optional `merchant_id` in each call's context), resume, loss classifier | 2 |
-| 6 | Evals I | Persona evals on a clean feed, baseline, CI gate with recorded responses, cost and steps alert | 2 |
+| 6 | Evals I | Persona evals on a clean feed, baseline and quality bar, a sweep of runner × reasoning effort × max steps that picks the cheapest setup clearing the bar (cost per completed mission), CI gate with recorded responses that alerts when quality falls below the bar or cost rises above the chosen setup | 2 |
 | 7 | Fixer and Critic | Evidence-based extraction from text, code checks, the Fixer–Critic loop | 2 |
 | 8 | Vision and model per role | Reading spec images and ABO photos, per-role models, capability checks | 2 |
 | 9 | Evals II | Fixer traps and hallucination rate, Critic against human labels, model comparison | 2 |

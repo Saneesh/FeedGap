@@ -325,7 +325,9 @@ Alternatives considered:
 
 `src/feedgap/losses/classify.py` takes a run record, its mission and stage 4's `Truth`, and returns
 the run's verdict and each product's class (see the loss-classifier spec). It changes `truth.py` only
-to take a `Mission`.
+to take a `Mission`. A run that stopped at the step limit or the budget cap picked nothing, so it
+is judged as `missed` or `right_no_pick`: the customer got no product either way. Only an `error`
+run is `not_judged`.
 
 `feedgap losses` loads the feed, the answer key and the missions, selects runs with the run report's
 filters, leaves out runs whose feed fingerprint differs, and prints:

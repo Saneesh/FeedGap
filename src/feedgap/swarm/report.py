@@ -8,15 +8,15 @@ from feedgap.gateway.settings import GatewaySettings
 from feedgap.pricing.cost import decimal_text
 from feedgap.runs.store import BatchStatus
 from feedgap.shop.agent import Outcome, RunRecord
-from feedgap.swarm.plan import Estimate, FeedMissions, Plan
+from feedgap.swarm.plan import Estimate, FeedMissions, Plan, categories_text
 
 
 def skipped_line(feed_missions: FeedMissions) -> str | None:
     """Which missions the feed made the plan skip, and why; None when none were."""
     if not feed_missions.skipped:
         return None
-    categories = " or ".join(c.replace("_", " ") for c in feed_missions.missing_categories)
     count = _count(len(feed_missions.skipped), "mission")
+    categories = categories_text(feed_missions.missing_categories)
     return f"Skipped:     {count}: the feed has no {categories} products"
 
 

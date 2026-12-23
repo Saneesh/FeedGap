@@ -148,14 +148,21 @@ def follow_feed(
     # `dict.fromkeys` keeps each category once, in the order first met.
     missing = tuple(dict.fromkeys(missions[mission].category for mission in skipped))
     if named and skipped:
-        listed = ", ".join(f"{mission} ({missions[mission].category})" for mission in skipped)
-        raise PlanError(f"The feed has no products in the category of: {listed}.")
+        raise PlanError(
+            f"The feed has no {categories_text(missing)} products, so it can't run "
+            f"{', '.join(skipped)}."
+        )
     if not kept:
         raise PlanError(
             "The plan has no mission left: the feed has no products in any chosen mission's "
             f"category ({', '.join(missing) or 'none'})."
         )
     return FeedMissions(kept=kept, skipped=skipped, missing_categories=missing)
+
+
+def categories_text(categories: Sequence[str]) -> str:
+    """Categories in words, joined with "or": `refrigerator or washing machine`."""
+    return " or ".join(category.replace("_", " ") for category in categories)
 
 
 def choose_runners(text: str) -> tuple[str, ...]:

@@ -166,8 +166,24 @@ def test_a_feed_with_every_category_keeps_every_mission() -> None:
 def test_a_named_mission_of_a_missing_category_is_an_error() -> None:
     missions = choose_missions("slim-quiet-dishwasher,narrow-fridge-freezer", MISSIONS)
 
-    with pytest.raises(PlanError, match=r"narrow-fridge-freezer.*refrigerator"):
+    with pytest.raises(PlanError) as raised:
         follow_feed(missions, MISSIONS, DISHWASHERS_ONLY, named=True)
+
+    assert str(raised.value) == (
+        "The feed has no refrigerator products, so it can't run narrow-fridge-freezer."
+    )
+
+
+def test_named_missions_of_two_missing_categories_are_named_together() -> None:
+    missions = choose_missions("narrow-fridge-freezer,shallow-washer", MISSIONS)
+
+    with pytest.raises(PlanError) as raised:
+        follow_feed(missions, MISSIONS, DISHWASHERS_ONLY, named=True)
+
+    assert str(raised.value) == (
+        "The feed has no refrigerator or washing machine products, so it can't run "
+        "narrow-fridge-freezer, shallow-washer."
+    )
 
 
 def test_a_plan_with_no_mission_left_is_an_error() -> None:

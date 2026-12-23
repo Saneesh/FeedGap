@@ -272,7 +272,7 @@ def test_the_summary_shows_status_cells_runs_outcomes_and_cost(
     def replies() -> list[AIMessage | Exception]:
         # Three cells pick; the fourth finds nothing it can confirm.
         call = PICK if next(calls) < 4 else NO_PICK
-        return [tool_reply(call, input_tokens=1000, output_tokens=100)]
+        return [tool_reply(call, input_tokens=1000, output_tokens=100, cache_read_tokens=250)]
 
     model_per_cell(monkeypatch, replies)
 
@@ -280,6 +280,7 @@ def test_the_summary_shows_status_cells_runs_outcomes_and_cost(
 
     assert result.exit_code == 0, result.output
     out = result.stdout
+    assert "Cache:    25% of input tokens" in out
     assert "Status:   done" in out
     assert "Cells:    4" in out
     assert "Runs:     4 saved" in out

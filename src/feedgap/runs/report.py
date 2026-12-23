@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 
 from feedgap.pricing.cost import decimal_text
-from feedgap.runs.summary import Summary, summarise
+from feedgap.runs.summary import Summary, cache_share_text, summarise
 from feedgap.shop.agent import RunRecord
 
 
@@ -98,6 +98,7 @@ def summary_lines(label: str, summary: Summary) -> list[str]:
         f"  steps:    {summary.mean_steps:.1f} per run",
         f"  tokens:   {summary.input_tokens} in, {summary.output_tokens} out, "
         f"{summary.reasoning_tokens} reasoning, {summary.cache_read_tokens} cache read",
+        f"  prompt cache: {cache_share_text(summary.input_tokens, summary.cache_read_tokens)}",
         f"  cached:   {_count(summary.cached_calls, 'call')}",
         f"  cost:     {cost}",
     ]

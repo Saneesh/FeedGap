@@ -189,3 +189,14 @@ def test_batch_and_persona_filters_combine(swarm_store: Path) -> None:
 def test_runner_and_merchant_filters(swarm_store: Path) -> None:
     assert "All runs: 2 runs" in _runs(swarm_store, "--runner", "workflow")
     assert "All runs: 1 run" in _runs(swarm_store, "--merchant", "acme")
+
+
+def test_runs_prints_the_provider_cache_share(tmp_path: Path) -> None:
+    path = tmp_path / "runs.sqlite"
+    store = RunStore.open(path)
+    store.save(a_run(a_step(input_tokens=4000, cache_read_tokens=1000), run_id="run-a"))
+
+    result = runner.invoke(cli.app, ["runs", "--store", str(path)])
+
+    assert result.exit_code == 0, result.output
+    assert "  prompt cache: 25% of input tokens" in result.output

@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from stored_runs import a_run, a_step, picked_run
 
-from feedgap.runs.summary import nearest_rank, summarise
+from feedgap.runs.summary import cache_share_text, nearest_rank, summarise
 from feedgap.shop.agent import Outcome
 
 # Run a: three steps of 1.25, 2.5 and 1.25 seconds; cost 0.00047 + 0.0006 + 0.00012 = 0.00119.
@@ -92,3 +92,26 @@ def test_cached_calls_are_counted_over_every_run() -> None:
 
     assert summary is not None
     assert summary.cached_calls == 2
+
+
+def test_the_provider_cache_share_is_the_cached_part_of_the_input() -> None:
+    run = a_run(
+        a_step(input_tokens=3000, cache_read_tokens=1000),
+        a_step(input_tokens=1000, cache_read_tokens=None),
+    )
+
+    assert cache_share_text(4000, 1000) == "25% of input tokens"
+    summary = summarise((run,))
+    assert summary is not None
+    assert cache_share_text(summary.input_tokens, summary.cache_read_tokens) == (
+        "25% of input tokens"
+    )
+
+
+def test_a_small_share_keeps_one_decimal_place() -> None:
+    # The stored runs before design decision 15: 256 of 43,178 input tokens.
+    assert cache_share_text(43178, 256) == "0.6% of input tokens"
+
+
+def test_with_no_input_tokens_known_the_share_is_none() -> None:
+    assert cache_share_text(0, 0) == "none"

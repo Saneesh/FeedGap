@@ -74,6 +74,19 @@ def nearest_rank(values: Sequence[float], fraction: float) -> float:
     return ordered[position - 1]
 
 
+def cache_share_text(input_tokens: int, cache_read_tokens: int) -> str:
+    """How much of the input the provider read from its prompt cache: `25% of input tokens`.
+
+    Cached input is billed at a lower rate, so this share shows how much the provider's prompt cache
+    saved (design decision 15). One decimal place, dropped when it is 0, so a small share such as
+    0.6% still shows. `none` when no input tokens are known: there is nothing to take a share of.
+    """
+    if input_tokens == 0:
+        return "none"
+    percent = f"{100 * cache_read_tokens / input_tokens:.1f}".removesuffix(".0")
+    return f"{percent}% of input tokens"
+
+
 def _sum(counts: Iterable[int | None]) -> int:
     """The sum of the reported counts; a count the provider didn't report adds nothing."""
     return sum(count for count in counts if count is not None)

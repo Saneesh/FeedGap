@@ -7,6 +7,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from feedgap.gateway.settings import GatewaySettings
 from feedgap.pricing.cost import decimal_text
 from feedgap.runs.store import BatchStatus
+from feedgap.runs.summary import cache_share_text, summarise
 from feedgap.shop.agent import Outcome, RunRecord
 from feedgap.swarm.plan import Estimate, FeedMissions, Plan, categories_text
 
@@ -88,7 +89,11 @@ def _count(number: int, noun: str) -> str:
 def batch_summary_lines(
     batch_id: str, status: BatchStatus, cells: int, runs: Sequence[RunRecord], cost: Decimal
 ) -> list[str]:
-    """The batch as it stands: status, cells, every run saved so far, their outcomes and cost."""
+    """The batch as it stands: status, cells, every run saved so far, their outcomes, cost and the
+    share of input the provider read from its prompt cache."""
+    # `summarise` gives None for no runs; then no input tokens are known either.
+    summary = summarise(runs)
+    cache = cache_share_text(summary.input_tokens, summary.cache_read_tokens) if summary else "none"
     return [
         "",
         f"Batch:    {batch_id}",
@@ -97,6 +102,7 @@ def batch_summary_lines(
         f"Runs:     {len(runs)} saved",
         f"Outcomes: {outcomes_text(runs)}",
         f"Cost:     {_dollars(cost)}",
+        f"Cache:    {cache}",
     ]
 
 

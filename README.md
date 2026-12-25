@@ -191,10 +191,11 @@ A model with no price in the price file can't be capped, so a batch on one is re
 same call in the same repeat is answered from the cache at no cost. Set `FEEDGAP_CACHE=off` to call
 the model every time.
 
-**On Groq's free tier**, `openai/gpt-oss-20b` allows about 8,000 tokens a minute and 200,000 a day
-(check [Groq's rate limits](https://console.groq.com/docs/rate-limits) for today's values). A run
-uses about 5,700 tokens, so the default batch takes about a quarter of an hour and half a day's
-tokens. The gateway waits for the per-minute limits by itself (`FEEDGAP_RATE_RPM`, `FEEDGAP_RATE_TPM`)
+**On Groq's free tier**, `openai/gpt-oss-20b` allows about 8,000 tokens a minute, 200,000 tokens a
+day and 100 requests a day (check [Groq's rate limits](https://console.groq.com/docs/rate-limits)
+for today's values). The request limit binds first. An agent run makes about 5 requests and a
+workflow run 2, so the default batch (18 agent runs, about 85 requests) fits one day, and a larger
+batch takes several. The gateway waits for the per-minute limits by itself (`FEEDGAP_RATE_RPM`, `FEEDGAP_RATE_TPM`)
 and retries rate limits and server errors. When the provider asks for a longer wait, as at the daily
 limit, the batch ends `rate_limited`; Ctrl-C ends it `stopped`. Either way the finished runs are
 saved, and the command prints how to finish the batch later:

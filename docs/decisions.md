@@ -659,8 +659,10 @@ One entry per real decision: what was chosen, what else was considered, and why.
 - **Why:** waiting out a daily limit leaves the terminal hanging for hours. A 400 fails the same way
   every time and wastes attempts. The provider knows when its window frees, so its `retry-after`
   beats our guess. Reading attributes, not classes, means any SDK that builds its errors the same way
-  works unchanged. The stage's live batch hit Groq's daily request limit after 29 runs and stopped
-  cleanly as `rate_limited`, with resume ready.
+  works unchanged. The stage's live batch hit Groq's daily request limit twice, after 29 runs and
+  after 31 more, and each time stopped cleanly as `rate_limited`. Resume finished it on the third
+  day. No call needed a retry. The one 400, `output_parse_failed`, was not retried; one retry for it
+  is a candidate spec change.
 
 ### A sliding-window rate limiter for requests and tokens (draft)
 
@@ -676,6 +678,9 @@ One entry per real decision: what was chosen, what else was considered, and why.
   - **A follow-up:** the token estimate counts serialised message metadata and the full 1,024 output
     tokens. It runs several times high, so the batch made about one call a minute. Estimating from
     what the model reads, with an output figure from recent replies, would fix it.
+  - **A second follow-up:** a waiting thread sleeps outside the lock and has no place in a queue.
+    When it wakes, another thread may have taken the room first. The longest wait in the batch was
+    782 seconds. A fair queue would fix it. Neither problem breaks a cap.
 
 ### A SQLite response cache, keyed by repeat (draft)
 
@@ -707,7 +712,7 @@ One entry per real decision: what was chosen, what else was considered, and why.
 - **Why:** a cap checked after a call can be passed by that call, and by one run per busy worker.
   With the estimate and the reservation, both caps hold before money is spent. A tokenizer is a
   dependency per model family, for an estimate that only needs to be safe. The 72-cell live batch
-  spent $0.023 on 29 runs, well inside both caps.
+  spent $0.056. Its most expensive run cost $0.0018, under a tenth of the run cap.
 
 ### Personas as prompt files (draft)
 
@@ -750,8 +755,8 @@ One entry per real decision: what was chosen, what else was considered, and why.
   each loses on the same feed. LangGraph is the roadmap's orchestrator, and stage 11's pause and
   resume build on it. Plain functions need no dependency, but would hide the fixed shape. Rewriting
   the working, tested agent would change two things. The live batch shows the trade-off:
-  - **Workflow:** 2.0 calls and about $0.0006 a run.
-  - **Agent:** 4.7 calls and about $0.0011 a run.
+  - **Workflow:** 2.0 calls and about $0.0006 a run, 36 of 36 runs right.
+  - **Agent:** 4.7 calls and about $0.0010 a run, 35 of 35 judged runs right.
 
 ### The swarm on threads with a main-thread writer (draft)
 
@@ -820,7 +825,7 @@ One entry per real decision: what was chosen, what else was considered, and why.
 - **Why:** Groq bills cached input at half price. The prefix is the only part FeedGap controls.
   Moving the persona could change the shopper's behaviour, and needs an eval, not a guess. Groq
   documents no routing key. A run is at most 8 steps, too short to need compacting. The live batch
-  read 27% of the agent's input from the cache, and 4% of the workflow's, whose two calls share
+  read 38% of the agent's input from the cache, and 6% of the workflow's, whose two calls share
   less.
 
 ### Production mapping for the swarm (draft)

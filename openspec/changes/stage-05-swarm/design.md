@@ -13,7 +13,8 @@ See proposal.md for why. The state this stage starts from:
 - Measured on 4 stored runs on `openai/gpt-oss-20b`: about 5,700 input tokens and $0.0012 a run.
 - Groq's free tier for `openai/gpt-oss-20b` is 8K tokens a minute and 200K a day. Sources disagree on
   the requests: 10 or 30 a minute, 100 or 1,000 a day. The daily token cap allows about 35 runs a day,
-  so a real batch takes more than one day, and resume is a necessity.
+  so a real batch takes more than one day, and resume is a necessity. (Measured in task 8.1: the
+  limit that bound was 100 requests a day. The 72-cell batch made 221 requests over three days.)
 - `langgraph` isn't installed yet. The user chose it for the workflow shopper.
 
 ## Goals / Non-Goals
@@ -500,4 +501,4 @@ Considered and left out:
 
 - The exact free-tier request limits on the user's account (10 or 30 a minute). The defaults (30 and
   8000) are settings, and the user can read the real ones in the GroqCloud console before the stage's
-  live run. This changes no code.
+  live run. This changes no code. Answered by task 8.1: 100 requests a day bound first.

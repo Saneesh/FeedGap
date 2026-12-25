@@ -94,7 +94,7 @@ a network connection: clocks, sleeps, random sources and models are fakes.
   - the production mapping.
 
   Verify: every decision in design.md has an entry.
-- [ ] 8.4 Run `uv run ruff format`, `uv run ruff check`, `uv run pyright`, `uv run pytest` and `openspec validate stage-05-swarm --strict`, then summarise the stage and suggest the tag `stage-05`. Verify: all checks pass.
+- [x] 8.4 Run `uv run ruff format`, `uv run ruff check`, `uv run pyright`, `uv run pytest` and `openspec validate stage-05-swarm --strict`, then summarise the stage and suggest the tag `stage-05`. Verify: all checks pass.
 
 ## Workflow follow-up
 

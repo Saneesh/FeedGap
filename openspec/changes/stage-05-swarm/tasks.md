@@ -67,7 +67,7 @@ a network connection: clocks, sleeps, random sources and models are fakes.
 
 ## 8. Close the stage
 
-- [ ] 8.1 With the human's go-ahead, and the model and caps stated first: run `feedgap swarm --dry-run`, then a live batch of 3 personas × 6 core missions × 2 repeats × both runners (72 cells, at most $0.50, about 400K tokens), resuming across days when the free tier's daily limit stops it. Then `feedgap losses --batch <id> --by persona` and `--by runner`, and `feedgap runs --batch <id> --by persona --by outcome`. Keep the outputs for the stage doc. Verify: the batch ends `done` (or `budget`, reported as such), and the outputs are saved in the scratchpad.
+- [x] 8.1 With the human's go-ahead, and the model and caps stated first: run `feedgap swarm --dry-run`, then a live batch of 3 personas × 6 core missions × 2 repeats × both runners (72 cells, at most $0.50, about 400K tokens), resuming across days when the free tier's daily limit stops it. Then `feedgap losses --batch <id> --by persona` and `--by runner`, and `feedgap runs --batch <id> --by persona --by outcome`. Keep the outputs for the stage doc. Verify: the batch ends `done` (or `budget`, reported as such), and the outputs are saved in the scratchpad.
 - [ ] 8.2 Write `docs/stages/05-swarm.md`. Cover:
   - what the stage adds, and why the problem needs personas, repeats, a workflow, a gateway, budgets, resume and loss classes;
   - the production mapping, as a table and a Mermaid diagram;

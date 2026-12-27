@@ -30,7 +30,7 @@ from feedgap.losses.report import (
     loss_summary_lines,
     read_truth,
 )
-from feedgap.models.clients import chat_model_for
+from feedgap.models.clients import chat_model_for, check_reasoning_effort
 from feedgap.packs.pack import CategoryPack, load_packs
 from feedgap.personas.loader import PersonaError, load_persona, persona_ids
 from feedgap.pricing.cost import total_cost
@@ -150,7 +150,11 @@ def swarm(
         return
 
     def plan_from(
-        known: Mapping[str, Mission], model: str, feed_fingerprint: str, categories: Set[str]
+        known: Mapping[str, Mission],
+        model: str,
+        feed_fingerprint: str,
+        categories: Set[str],
+        effort: str | None,
     ) -> tuple[Plan, str | None]:
         chosen = follow_feed(
             choose_missions(missions, known),
@@ -166,6 +170,8 @@ def swarm(
             prompt_id=prompt_id,
             model=model,
             feed_fingerprint=feed_fingerprint,
+            efforts=(effort,),
+            max_steps=(max_steps,),
         )
         return plan, skipped_line(chosen)
 
@@ -194,7 +200,7 @@ def swarm(
     )
     run_store = _open_store(store)
     run_store.save_batch(batch)
-    _run_and_report(setup, batch, setup.plan.cells(), run_store, workers, max_steps)
+    _run_and_report(setup, batch, setup.plan.cells(), run_store, workers)
 
 
 @swarm_app.command("resume")
@@ -206,9 +212,6 @@ def resume(
     answer_key: Annotated[
         Path, typer.Option(help="Answer key the batch summary judges the runs against.")
     ] = DEFAULT_OUT / "answer_key.json",
-    max_steps: Annotated[int, typer.Option(min=1, help="Most model calls a run may make.")] = (
-        DEFAULT_MAX_STEPS
-    ),
     store: Annotated[Path, typer.Option("--store", help="The run store file.")] = (
         DEFAULT_STORE_PATH
     ),
@@ -219,6 +222,9 @@ def resume(
     ] = False,
 ) -> None:
     """Run the cells of a stopped batch that have no saved run, with the batch's own plan.
+
+    The plan holds each cell's effort and step limit; a stage 5 batch's plan, which has neither,
+    runs with no effort and 8 steps, as its runs did.
 
     The current caps apply; the batch's cost so far counts against the batch cap.
     """
@@ -232,7 +238,11 @@ def resume(
     stored_plan = Plan.from_mapping(batch.plan)
 
     def same_plan(
-        known: Mapping[str, Mission], model: str, feed_fingerprint: str, categories: Set[str]
+        known: Mapping[str, Mission],
+        model: str,
+        feed_fingerprint: str,
+        categories: Set[str],
+        effort: str | None,
     ) -> tuple[Plan, str | None]:
         """The batch's plan, refused if today's model or feed isn't the one it was run with."""
         if model != stored_plan.model:
@@ -264,12 +274,20 @@ def resume(
     typer.echo(
         f"Resuming batch {batch_id}: {len(missing)} of {len(stored_plan.cells())} cells left"
     )
-    _run_and_report(setup, resumed, missing, run_store, workers, max_steps)
+    _run_and_report(setup, resumed, missing, run_store, workers)
 
 
 def _cell_of(record: RunRecord) -> Cell:
-    """The cell a saved run belongs to."""
-    return Cell(record.persona_id, record.mission_id, record.repeat or 1, record.runner)
+    """The cell a saved run belongs to. A run saved before stage 6 recorded no step limit: it ran
+    with the default, 8 (a workflow cell takes its fixed steps anyway)."""
+    return Cell(
+        record.persona_id,
+        record.mission_id,
+        record.repeat or 1,
+        record.runner,
+        record.reasoning_effort,
+        record.max_steps or DEFAULT_MAX_STEPS,
+    )
 
 
 def _check_runnable(setup: _Setup, *, allow_unpriced: bool) -> None:
@@ -287,13 +305,12 @@ def _run_and_report(
     cells: tuple[Cell, ...],
     store: RunStore,
     workers: int,
-    max_steps: int,
 ) -> None:
     typer.echo(f"Batch {batch.batch_id}: {len(cells)} cells on {workers} workers")
     typer.echo(f"Caps:  {_caps_text(batch)}")
     if setup.skipped:
         typer.echo(setup.skipped)
-    result = _run(setup, batch, cells, store, workers=workers, max_steps=max_steps)
+    result = _run(setup, batch, cells, store, workers=workers)
     # The whole batch, with the runs of any earlier call that this one resumed.
     runs = store.batch_runs(batch.batch_id)
     summary = batch_summary_lines(
@@ -315,7 +332,6 @@ def _run(
     store: RunStore,
     *,
     workers: int,
-    max_steps: int,
 ) -> BatchResult:
     """Run `cells` of `batch`, with logs and traces, sharing one gateway."""
     # A local model loads (and, the first time, downloads) here, before any chat model call. It is
@@ -325,9 +341,7 @@ def _run(
     reranker = load_reranker(retrieval_settings)
     gateway = build_gateway(setup.gateway_settings)
     tracing = setup_tracing(setup.telemetry_settings)
-    run_cell = _cell_runner(
-        setup, batch.batch_id, gateway, tracing.telemetry, embedder, reranker, max_steps
-    )
+    run_cell = _cell_runner(setup, batch.batch_id, gateway, tracing.telemetry, embedder, reranker)
     try:
         with log_to_file(store.path.parent / LOG_FILE_NAME, setup.telemetry_settings.log_level):
             return run_batch(
@@ -352,14 +366,15 @@ def _cell_runner(
     telemetry: SpanTelemetry,
     embedder: Embedder | None,
     reranker: Reranker | None,
-    max_steps: int,
 ) -> RunCell:
     """The function that runs one cell, on a worker thread."""
 
     def run_cell(cell: Cell) -> RunRecord:
         # Each run builds its own client and its own view of the feed: the view's search index
         # belongs to this run's thread alone.
-        model = chat_model_for(Role.PERSONA, setup.settings)
+        # The cell's own effort, since a sweep's cells differ in it; `_prepare` checked the model
+        # takes it.
+        model = chat_model_for(Role.PERSONA, replace(setup.settings, reasoning_effort=cell.effort))
         mission = setup.missions[cell.mission_id]
         view = FeedView.of(setup.products, setup.packs)
         persona = setup.personas[cell.persona_id] if cell.persona_id else None
@@ -381,7 +396,7 @@ def _cell_runner(
                 batch_id=batch_id,
                 repeat=cell.repeat,
                 raise_on=(RateLimited,),
-                reasoning_effort=setup.settings.reasoning_effort,
+                reasoning_effort=cell.effort,
             )
         return run_shopper(
             model,
@@ -389,7 +404,7 @@ def _cell_runner(
             setup.prompt,
             mission,
             view,
-            max_steps=max_steps,
+            max_steps=cell.max_steps,
             prices=setup.prices,
             telemetry=telemetry,
             embedder=embedder,
@@ -401,16 +416,18 @@ def _cell_runner(
             # A daily limit stops the batch instead of ending this run `error`.
             raise_on=(RateLimited,),
             # The effort the client was built with, so the cache key and record match it.
-            reasoning_effort=setup.settings.reasoning_effort,
+            reasoning_effort=cell.effort,
         )
 
     return run_cell
 
 
-# Builds the plan from the missions, the persona model (`provider:model ID`), the feed's fingerprint
-# and the feed's categories. Returns it with the `Skipped:` line, if any; raises `PlanError` for a
-# plan that can't be made.
-PlanFrom = Callable[[Mapping[str, Mission], str, str, Set[str]], tuple[Plan, str | None]]
+# Builds the plan from the missions, the persona model (`provider:model ID`), the feed's
+# fingerprint and categories, and the configured reasoning effort (None: none). Returns it with the
+# `Skipped:` line, if any; raises `PlanError` for a plan that can't be made.
+PlanFrom = Callable[
+    [Mapping[str, Mission], str, str, Set[str], str | None], tuple[Plan, str | None]
+]
 
 
 def _prepare(feed: Path, answer_key: Path, prompt_id: str, plan_from: PlanFrom) -> _Setup:
@@ -432,7 +449,12 @@ def _prepare(feed: Path, answer_key: Path, prompt_id: str, plan_from: PlanFrom) 
             _model_text(settings.models[Role.PERSONA]),
             view.fingerprint,
             frozenset(product.category for product in products),
+            settings.reasoning_effort,
         )
+        # Every effort the plan sends must be one the model takes: refused here, before any call,
+        # rather than by the provider on every call of the batch.
+        for effort in plan.efforts:
+            check_reasoning_effort(settings.models[Role.PERSONA], effort)
         personas_loaded = {p: load_persona(p) for p in plan.personas if p is not None}
         workflow_prompt = load_prompt(WORKFLOW_PROMPT_ID) if "workflow" in plan.runners else None
         if workflow_prompt is not None:

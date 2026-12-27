@@ -86,7 +86,7 @@ def chat_model_for(role: Role, settings: Settings) -> BaseChatModel:
     such a call with a 400 on every call of a batch; checked here, it fails before the first.
     """
     model = settings.models[role]
-    _check_effort(model, settings.reasoning_effort)
+    check_reasoning_effort(model, settings.reasoning_effort)
     if model.provider == "groq":
         return _groq(model, settings)
     package = _PACKAGE_FOR_PROVIDER.get(model.provider, f"a LangChain package for {model.provider}")
@@ -111,7 +111,8 @@ def _groq(model: ModelRef, settings: Settings) -> ChatGroq:
     )
 
 
-def _check_effort(model: ModelRef, effort: str | None) -> None:
+def check_reasoning_effort(model: ModelRef, effort: str | None) -> None:
+    """Raise `ConfigError` unless `model` accepts `effort`; None (send none) always passes."""
     if effort is None:
         return
     accepted = load_capabilities().efforts_of(model)

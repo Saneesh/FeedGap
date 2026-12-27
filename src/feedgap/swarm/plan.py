@@ -1,4 +1,4 @@
-"""The batch plan: one cell per persona, mission, repeat and runner.
+"""The batch plan: one cell per persona, mission, repeat and setup (runner, effort, max steps).
 
 A cell is one shopper run to make. The plan is what a batch is asked to do, kept on the batch in
 the run store, so `feedgap swarm resume` can work out which cells still have no run.
@@ -10,11 +10,16 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from feedgap.shop.agent import DEFAULT_MAX_STEPS
 from feedgap.shop.missions import Mission
+from feedgap.shop.workflow import WORKFLOW_MAX_CALLS
 
 # The two ways a shopper can run: the tool-calling agent loop, or the fixed workflow (stage 5,
 # group 6).
 RUNNERS = ("agent", "workflow")
+
+# How a plan writes an unset reasoning effort: none is sent, so the provider's default applies.
+DEFAULT_EFFORT_NAME = "default"
 
 
 class PlanError(Exception):
@@ -23,24 +28,41 @@ class PlanError(Exception):
 
 @dataclass(frozen=True)
 class Cell:
-    """One run to make. `persona_id` is None for a run with no persona."""
+    """One run to make. `persona_id` is None for a run with no persona; `effort` is None when the
+    run sends none. A workflow cell's `max_steps` is always its fixed calls, whatever is given, so
+    two workflow cells that differ only there are the same cell."""
 
     persona_id: str | None
     mission_id: str
     repeat: int
     runner: str
+    effort: str | None = None
+    max_steps: int = DEFAULT_MAX_STEPS
+
+    def __post_init__(self) -> None:
+        if self.runner == "workflow" and self.max_steps != WORKFLOW_MAX_CALLS:
+            # A frozen dataclass refuses `self.max_steps = ...`; `object.__setattr__` is the
+            # documented way to set a field while the object is being built.
+            object.__setattr__(self, "max_steps", WORKFLOW_MAX_CALLS)
 
     def label(self) -> str:
-        """How a progress line names the cell: `careful/v1 slim-quiet-dishwasher #1 agent`."""
-        return f"{self.persona_id or 'none'} {self.mission_id} #{self.repeat} {self.runner}"
+        """How a progress line names the cell: `careful/v1 slim-quiet-dishwasher #1 agent`, or
+        `... #1 agent/low/4` when its effort or step limit isn't the runner's default."""
+        runner = self.runner
+        default_steps = WORKFLOW_MAX_CALLS if runner == "workflow" else DEFAULT_MAX_STEPS
+        if self.effort is not None or self.max_steps != default_steps:
+            runner = f"{runner}/{self.effort or DEFAULT_EFFORT_NAME}/{self.max_steps}"
+        return f"{self.persona_id or 'none'} {self.mission_id} #{self.repeat} {runner}"
 
 
 @dataclass(frozen=True)
 class Plan:
-    """What a batch runs, and with what: every cell comes from the first four fields.
+    """What a batch runs, and with what: every cell comes from the personas, missions, repeats,
+    runners, efforts and max steps.
 
     `model` is `provider:model ID`. The prompt, model and feed are part of the plan so that a
-    resumed batch can refuse to mix runs made with something else.
+    resumed batch can refuse to mix runs made with something else. An effort of None sends none.
+    Workflow cells take no max steps from the plan: their steps are fixed.
     """
 
     personas: tuple[str | None, ...]
@@ -50,16 +72,25 @@ class Plan:
     prompt_id: str
     model: str
     feed_fingerprint: str
+    efforts: tuple[str | None, ...] = (None,)
+    max_steps: tuple[int, ...] = (DEFAULT_MAX_STEPS,)
 
     def cells(self) -> tuple[Cell, ...]:
-        """Every cell, persona by persona, then mission, repeat and runner."""
-        # `itertools.product` gives every combination, as nested for-loops would.
-        return tuple(
-            Cell(persona, mission, repeat, runner)
-            for persona, mission, repeat, runner in itertools.product(
-                self.personas, self.missions, range(1, self.repeats + 1), self.runners
+        """Every cell, persona by persona, then mission, repeat, runner, effort and max steps."""
+        # `itertools.product` gives every combination, as nested for-loops would. A workflow cell
+        # repeats once per max steps, all with its fixed steps; `dict.fromkeys` keeps the first.
+        cells = (
+            Cell(persona, mission, repeat, runner, effort, steps)
+            for persona, mission, repeat, runner, effort, steps in itertools.product(
+                self.personas,
+                self.missions,
+                range(1, self.repeats + 1),
+                self.runners,
+                self.efforts,
+                self.max_steps,
             )
         )
+        return tuple(dict.fromkeys(cells))
 
     def to_mapping(self) -> dict[str, Any]:
         """The plan as JSON-ready data, for the batch record."""
@@ -71,11 +102,18 @@ class Plan:
             "prompt_id": self.prompt_id,
             "model": self.model,
             "feed_fingerprint": self.feed_fingerprint,
+            "efforts": [effort or DEFAULT_EFFORT_NAME for effort in self.efforts],
+            "max_steps": list(self.max_steps),
         }
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, Any]) -> "Plan":
-        """The plan `to_mapping` gave, read back from a batch record."""
+        """The plan `to_mapping` gave, read back from a batch record.
+
+        A plan saved by stage 5 has no efforts or max steps: it reads as no effort and 8 steps,
+        which is what its runs used, so its batch resumes unchanged.
+        """
+        efforts = data.get("efforts", [DEFAULT_EFFORT_NAME])
         return cls(
             personas=tuple(data["personas"]),
             missions=tuple(data["missions"]),
@@ -84,6 +122,10 @@ class Plan:
             prompt_id=str(data["prompt_id"]),
             model=str(data["model"]),
             feed_fingerprint=str(data["feed_fingerprint"]),
+            efforts=tuple(
+                None if effort == DEFAULT_EFFORT_NAME else str(effort) for effort in efforts
+            ),
+            max_steps=tuple(int(steps) for steps in data.get("max_steps", [DEFAULT_MAX_STEPS])),
         )
 
 

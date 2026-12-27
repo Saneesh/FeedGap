@@ -83,7 +83,7 @@ chat model, sleeps for real, or opens a network connection.
 
 ## 5. The sweep
 
-- [ ] 5.1 First failing tests: a plan with runners agent and workflow, efforts low and high, and max
+- [x] 5.1 First failing tests: a plan with runners agent and workflow, efforts low and high, and max
   steps 4 and 8 has 4 agent and 2 workflow setups per persona, mission and repeat; a cell carries its
   effort and max steps, and its label shows them; a stage 5 plan mapping with no efforts or max steps
   reads as `default` and 8, and its cells are unchanged. Extend `Plan` and `Cell`. Verify: the tests

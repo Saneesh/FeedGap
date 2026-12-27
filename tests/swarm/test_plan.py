@@ -189,3 +189,77 @@ def test_named_missions_of_two_missing_categories_are_named_together() -> None:
 def test_a_plan_with_no_mission_left_is_an_error() -> None:
     with pytest.raises(PlanError, match="no mission"):
         follow_feed(choose_missions("core", MISSIONS), MISSIONS, frozenset(), named=False)
+
+
+# Stage 6: reasoning effort and max steps as plan dimensions, for the sweep.
+
+
+def test_a_grid_plan_has_4_agent_and_2_workflow_setups_per_persona_mission_and_repeat() -> None:
+    cells = plan(
+        personas=("careful/v1",),
+        missions=("slim-quiet-dishwasher",),
+        runners=("agent", "workflow"),
+        efforts=("low", "high"),
+        max_steps=(4, 8),
+    ).cells()
+
+    setups = [(cell.runner, cell.effort, cell.max_steps) for cell in cells]
+    assert setups == [
+        ("agent", "low", 4),
+        ("agent", "low", 8),
+        ("agent", "high", 4),
+        ("agent", "high", 8),
+        ("workflow", "low", 3),
+        ("workflow", "high", 3),
+    ]
+
+
+def test_a_cell_carries_its_effort_and_max_steps_and_its_label_shows_them() -> None:
+    cell = Cell("careful/v1", "slim-quiet-dishwasher", 1, "agent", "low", 4)
+
+    assert (cell.effort, cell.max_steps) == ("low", 4)
+    assert cell.label() == "careful/v1 slim-quiet-dishwasher #1 agent/low/4"
+
+
+def test_a_cell_with_the_runners_defaults_keeps_its_stage_5_label() -> None:
+    assert Cell(None, "shallow-washer", 2, "agent").label() == "none shallow-washer #2 agent"
+    assert Cell(None, "shallow-washer", 1, "workflow").label() == "none shallow-washer #1 workflow"
+
+
+def test_a_workflow_cell_always_has_its_fixed_3_steps() -> None:
+    assert Cell(None, "shallow-washer", 1, "workflow", None, 8).max_steps == 3
+    assert Cell(None, "shallow-washer", 1, "workflow") == Cell(
+        None, "shallow-washer", 1, "workflow", None, 3
+    )
+
+
+def test_a_stage_5_plan_reads_as_no_effort_and_8_steps_with_unchanged_cells() -> None:
+    stage_5 = {
+        "personas": ["careful/v1"],
+        "missions": ["slim-quiet-dishwasher"],
+        "repeats": 2,
+        "runners": ["agent", "workflow"],
+        "prompt_id": "shopper/v2",
+        "model": "groq:openai/gpt-oss-20b",
+        "feed_fingerprint": "abc123",
+    }
+
+    read = Plan.from_mapping(stage_5)
+
+    assert (read.efforts, read.max_steps) == ((None,), (8,))
+    assert read.cells() == (
+        Cell("careful/v1", "slim-quiet-dishwasher", 1, "agent"),
+        Cell("careful/v1", "slim-quiet-dishwasher", 1, "workflow"),
+        Cell("careful/v1", "slim-quiet-dishwasher", 2, "agent"),
+        Cell("careful/v1", "slim-quiet-dishwasher", 2, "workflow"),
+    )
+
+
+def test_a_grid_plan_round_trips_with_default_written_for_no_effort() -> None:
+    original = plan(efforts=(None, "low"), max_steps=(4,))
+
+    mapping = original.to_mapping()
+
+    assert mapping["efforts"] == ["default", "low"]
+    assert mapping["max_steps"] == [4]
+    assert Plan.from_mapping(mapping) == original

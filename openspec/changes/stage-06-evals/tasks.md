@@ -36,7 +36,7 @@ chat model, sleeps for real, or opens a network connection.
   `FEEDGAP_RATE_RPD=0` fails; `feedgap config check` shows "provider default" and "100 requests a
   day, for estimates only". Implement both settings and document them in `.env.example`. Verify: the
   tests pass.
-- [ ] 2.2 Check the installed `langchain-groq` `ChatGroq.reasoning_effort` field and Groq's current
+- [x] 2.2 Check the installed `langchain-groq` `ChatGroq.reasoning_effort` field and Groq's current
   reasoning docs, and note the date in design decision 6. First failing tests: with effort `low` on
   `groq:openai/gpt-oss-20b`, the built client has `reasoning_effort="low"`; with no effort it has
   none; effort `low` on a model the capabilities file doesn't list fails naming the model and that it

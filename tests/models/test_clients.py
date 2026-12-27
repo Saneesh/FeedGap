@@ -12,7 +12,14 @@ from langchain_groq import ChatGroq
 from feedgap.config.errors import ConfigError
 from feedgap.config.roles import Role
 from feedgap.config.settings import Settings, load_settings
-from feedgap.models.clients import MAX_OUTPUT_TOKENS, MAX_RETRIES, TIMEOUT_SECONDS, chat_model_for
+from feedgap.models.clients import (
+    MAX_OUTPUT_TOKENS,
+    MAX_RETRIES,
+    TIMEOUT_SECONDS,
+    chat_model_for,
+    load_capabilities,
+)
+from feedgap.pricing.prices import load_shipped_prices
 
 GROQ_KEY = "gsk-test-secret-value"
 
@@ -105,3 +112,57 @@ def test_key_is_not_in_the_text_form_of_the_client(monkeypatch: pytest.MonkeyPat
 
     assert GROQ_KEY not in str(client)
     assert GROQ_KEY not in repr(client)
+
+
+# The reasoning effort (stage 6). A model accepts one only if the capabilities file says so; the
+# check runs when the client is built, so a wrong setting fails before any call.
+
+
+def test_effort_low_on_gpt_oss_20b_is_set_on_the_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = settings_with(
+        monkeypatch,
+        FEEDGAP_DEFAULT_MODEL="groq:openai/gpt-oss-20b",
+        GROQ_API_KEY=GROQ_KEY,
+        FEEDGAP_REASONING_EFFORT="low",
+    )
+
+    client = chat_model_for(Role.PERSONA, settings)
+
+    assert isinstance(client, ChatGroq)
+    assert client.reasoning_effort == "low"
+
+
+def test_no_effort_sets_none_on_the_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = settings_with(
+        monkeypatch, FEEDGAP_DEFAULT_MODEL="groq:openai/gpt-oss-20b", GROQ_API_KEY=GROQ_KEY
+    )
+
+    client = chat_model_for(Role.PERSONA, settings)
+
+    assert isinstance(client, ChatGroq)
+    assert client.reasoning_effort is None
+
+
+def test_effort_on_a_model_the_capabilities_file_does_not_list_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = settings_with(
+        monkeypatch,
+        FEEDGAP_DEFAULT_MODEL="groq:some-model",
+        GROQ_API_KEY=GROQ_KEY,
+        FEEDGAP_REASONING_EFFORT="low",
+    )
+
+    with pytest.raises(ConfigError) as excinfo:
+        chat_model_for(Role.PERSONA, settings)
+
+    message = str(excinfo.value)
+    assert "groq:some-model" in message
+    assert "accepts no reasoning effort" in message
+
+
+def test_every_model_in_the_capabilities_file_has_a_price() -> None:
+    priced = load_shipped_prices().models
+
+    for model in load_capabilities().models:
+        assert model in priced, model

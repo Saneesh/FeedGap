@@ -156,6 +156,11 @@ Alternatives considered:
 - **The capabilities file:** `src/feedgap/models/data/capabilities.json` lists the efforts each
   model accepts. It starts with the GPT-OSS models from Groq's docs.
 - **A model without efforts:** refused before any call.
+- **Checked on 2026-12-27:** the installed `langchain-groq` 1.2.1 has `ChatGroq.reasoning_effort: str |
+  None`, sent with every request. Groq's reasoning docs list `low`, `medium` and `high` for both GPT-OSS
+  models, and other values for other models (Qwen 3.8 27B also takes `none` and `default`; Muse Spark
+  Open also takes `xhigh`). They don't say what the GPT-OSS models default to, so an unset effort is
+  recorded as "provider default", never as a level.
 
 **Why:** effort changes how many reasoning tokens a call spends, and so its cost and maybe its
 quality. That makes it the main cost lever for a fixed model. A model that rejects the field fails

@@ -1,0 +1,8 @@
+{
+  "checked_on": "2026-12-27",
+  "source": "https://console.groq.com/docs/reasoning",
+  "models": {
+    "groq:openai/gpt-oss-20b": {"reasoning_efforts": ["low", "medium", "high"]},
+    "groq:openai/gpt-oss-120b": {"reasoning_efforts": ["low", "medium", "high"]}
+  }
+}

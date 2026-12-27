@@ -122,7 +122,7 @@ chat model, sleeps for real, or opens a network connection.
 
 ## 7. Recordings, replay and the gate
 
-- [ ] 7.1 First failing tests: a recording round-trips a reply's content, tool calls and token usage;
+- [x] 7.1 First failing tests: a recording round-trips a reply's content, tool calls and token usage;
   the file is sorted by key, one JSON object per line; a reply holding a string shaped like a Groq key
   is refused naming the call, and nothing is written. Implement `evals/recording.py`. Verify: the
   tests pass.

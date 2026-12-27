@@ -153,7 +153,7 @@ chat model, sleeps for real, or opens a network connection.
 
 ## 8. Live runs and close the stage
 
-- [ ] 8.1 After stage 5's batch is done, and with the human's go-ahead and the model and caps stated
+- [x] 8.1 After stage 5's batch is done, and with the human's go-ahead and the model and caps stated
   first, run the baseline:
   - generate the clean feed;
   - run `feedgap evals sweep --runners agent --efforts default --max-steps 8 --dry-run`, then the

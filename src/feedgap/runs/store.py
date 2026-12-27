@@ -29,7 +29,7 @@ DEFAULT_STORE_PATH = Path("data/runs/runs.sqlite")
 
 # The layout of the tables below. A later FeedGap that changes them writes a higher number, so an
 # older FeedGap refuses that file instead of misreading it.
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -57,7 +57,9 @@ CREATE TABLE IF NOT EXISTS runs (
     batch_id TEXT,
     repeat INTEGER,
     merchant_id TEXT NOT NULL DEFAULT 'demo',
-    feed_fingerprint TEXT
+    feed_fingerprint TEXT,
+    reasoning_effort TEXT,
+    max_steps INTEGER
 );
 CREATE TABLE IF NOT EXISTS steps (
     run_id TEXT NOT NULL REFERENCES runs (run_id),
@@ -121,8 +123,21 @@ _UPGRADE_FROM_V1 = (
         status TEXT NOT NULL,
         cost TEXT NOT NULL
     )""",
-    "UPDATE meta SET value = '2' WHERE key = 'format_version'",
 )
+
+# What turns a version 2 file into version 3: each run's reasoning effort and max steps (stage 6).
+# A stage 5 run recorded neither, so both stay empty (NULL).
+_UPGRADE_FROM_V2 = (
+    "ALTER TABLE runs ADD COLUMN reasoning_effort TEXT",
+    "ALTER TABLE runs ADD COLUMN max_steps INTEGER",
+)
+
+# The statements that bring each older version up to this one. A version 1 file takes both steps
+# in one transaction, so it is never left half way, at version 2.
+_UPGRADES = {
+    "1": _UPGRADE_FROM_V1 + _UPGRADE_FROM_V2,
+    "2": _UPGRADE_FROM_V2,
+}
 
 
 class RunStoreError(Exception):
@@ -221,15 +236,15 @@ class RunStore:
     def open(cls, path: Path = DEFAULT_STORE_PATH) -> "RunStore":
         """The store at `path`, creating its folder, file and tables when missing.
 
-        A version 1 file is copied to `<name>.v1.bak` and upgraded to version 2. Any other version
-        fails without changing the file.
+        A version 1 or 2 file is copied to `<name>.v1.bak` or `<name>.v2.bak` and upgraded to this
+        version. Any other version fails without changing the file.
         """
         path.parent.mkdir(parents=True, exist_ok=True)
         store = cls(path)
         with store.connect() as connection:
             found = _stored_version(connection)
-            if found == "1":
-                _upgrade_from_v1(connection, path)
+            if found in _UPGRADES:
+                _upgrade(connection, path, found)
             elif found is not None and found != str(FORMAT_VERSION):
                 raise StoreVersionError(path, found)
             connection.executescript(_SCHEMA)
@@ -379,19 +394,23 @@ def _where(run_filter: RunFilter) -> tuple[str, tuple[object, ...]]:
     return " AND ".join(conditions), tuple(values)
 
 
-def _upgrade_from_v1(connection: sqlite3.Connection, path: Path) -> None:
-    """Back the file up, then upgrade it to version 2 in one transaction."""
-    backup = path.with_name(f"{path.name}.v1.bak")
-    # `copy2` keeps the file's dates too. An existing backup is the original v1 file from an
-    # earlier attempt, so it is kept rather than overwritten.
+def _upgrade(connection: sqlite3.Connection, path: Path, found: str) -> None:
+    """Back the file up, named for its version, then upgrade it to this version in one
+    transaction."""
+    backup = path.with_name(f"{path.name}.v{found}.bak")
+    # `copy2` keeps the file's dates too. An existing backup is the original file from an earlier
+    # attempt, so it is kept rather than overwritten.
     if not backup.exists():
         shutil.copy2(path, backup)
     # Python's sqlite3 doesn't start a transaction before ALTER TABLE on its own, so it is
     # started by hand: either every statement takes effect or none does.
     connection.execute("BEGIN")
     try:
-        for statement in _UPGRADE_FROM_V1:
+        for statement in _UPGRADES[found]:
             connection.execute(statement)
+        connection.execute(
+            "UPDATE meta SET value = ? WHERE key = 'format_version'", (str(FORMAT_VERSION),)
+        )
     except sqlite3.Error:
         connection.rollback()
         raise
@@ -412,7 +431,8 @@ def _stored_version(connection: sqlite3.Connection) -> str | None:
 def _insert(connection: sqlite3.Connection, record: RunRecord) -> None:
     pick = record.pick.model_dump_json() if record.pick is not None else None
     connection.execute(
-        "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO runs VALUES "
+        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             record.run_id,
             record.trace_id,
@@ -435,6 +455,8 @@ def _insert(connection: sqlite3.Connection, record: RunRecord) -> None:
             record.repeat,
             record.merchant_id,
             record.feed_fingerprint,
+            record.reasoning_effort,
+            record.max_steps,
         ),
     )
     # `enumerate(..., start=1)` numbers the steps 1, 2, 3, as the trace and the report do.
@@ -508,6 +530,8 @@ def _record(run: sqlite3.Row, steps: list[Any], calls: list[Any]) -> RunRecord:
         repeat=run["repeat"],
         merchant_id=run["merchant_id"],
         feed_fingerprint=run["feed_fingerprint"],
+        reasoning_effort=run["reasoning_effort"],
+        max_steps=run["max_steps"],
     )
 
 

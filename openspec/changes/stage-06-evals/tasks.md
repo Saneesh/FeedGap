@@ -54,7 +54,7 @@ chat model, sleeps for real, or opens a network connection.
 
 ## 3. Run store version 3 and the report
 
-- [ ] 3.1 First failing tests: a version 2 store (built in the test with stage 5's schema, a batch and
+- [x] 3.1 First failing tests: a version 2 store (built in the test with stage 5's schema, a batch and
   two runs) opens as version 3 with a `runs.sqlite.v2.bak` copy, every run and the batch load
   unchanged with no effort or max steps, and the batch still resumes; a version 1 store opens as
   version 3; a run with effort `high` and max steps 4 round-trips; a version 4 store is refused

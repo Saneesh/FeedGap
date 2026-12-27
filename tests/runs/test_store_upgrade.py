@@ -1,4 +1,4 @@
-"""Tests for opening a stage 3 (format version 1) run store, which upgrades it to version 2."""
+"""Tests for opening a stage 3 (format version 1) run store, which upgrades it to version 3."""
 
 import sqlite3
 from contextlib import closing
@@ -64,16 +64,18 @@ def _version(path: Path) -> str:
         ]
 
 
-def test_a_version_1_store_opens_as_version_2_with_a_backup(tmp_path: Path) -> None:
+def test_a_version_1_store_opens_as_version_3_with_a_backup(tmp_path: Path) -> None:
     path = tmp_path / "runs.sqlite"
     _v1_store(path)
     before = path.read_bytes()
 
     RunStore.open(path)
 
-    assert _version(path) == "2"
+    assert _version(path) == "3"
     backup = tmp_path / "runs.sqlite.v1.bak"
     assert backup.read_bytes() == before
+    # Straight from version 1 to 3, in one step: no version 2 backup in between.
+    assert not (tmp_path / "runs.sqlite.v2.bak").exists()
 
 
 def test_upgraded_runs_load_as_agent_runs_with_no_persona_or_batch(tmp_path: Path) -> None:
@@ -91,6 +93,8 @@ def test_upgraded_runs_load_as_agent_runs_with_no_persona_or_batch(tmp_path: Pat
         assert record.repeat is None
         assert record.merchant_id == "demo"
         assert record.feed_fingerprint is None
+        assert record.reasoning_effort is None
+        assert record.max_steps is None
         assert record.steps[0].attempts == 1
         assert record.steps[0].cached is False
         assert record.steps[0].tool_calls[0].name == "list_fields"
@@ -115,5 +119,5 @@ def test_opening_an_upgraded_store_again_changes_nothing(tmp_path: Path) -> None
 
     RunStore.open(path)
 
-    assert _version(path) == "2"
+    assert _version(path) == "3"
     assert (tmp_path / "runs.sqlite.v1.bak").read_bytes() == backup

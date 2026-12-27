@@ -150,6 +150,11 @@ that none does. It makes no model call.
 - **WHEN** there is no quality bar file
 - **THEN** the report prints the scores, says no bar is set, and recommends nothing
 
+#### Scenario: An unfinished setup
+- **WHEN** a setup that wasn't eliminated has run 3 of its 18 cells, all passing
+- **THEN** the report shows it as unfinished with its runs so far, and doesn't recommend it, since
+  a pass rate over part of the eval set can't be compared with the others'
+
 ### Requirement: Choosing the setup
 `feedgap evals choose --batch ID --setup ID` SHALL write the chosen setup file. The file holds:
 - the setup (runner, effort, max steps, prompt, model);

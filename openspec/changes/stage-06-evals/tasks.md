@@ -109,7 +109,7 @@ chat model, sleeps for real, or opens a network connection.
 
 ## 6. The evals report and the choice
 
-- [ ] 6.1 First failing tests, on a prepared batch: `feedgap evals report --batch ID` prints one line
+- [x] 6.1 First failing tests, on a prepared batch: `feedgap evals report --batch ID` prints one line
   per setup (ID, runs, pass rate and interval, cost per completed mission, calls, latency, cleared or
   eliminated), then each persona's scores, marks `agent/default/8` as the baseline with the others'
   difference from it, and recommends the cheapest setup that clears the bar; with none clearing, it

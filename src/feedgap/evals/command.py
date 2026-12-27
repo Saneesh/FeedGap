@@ -3,29 +3,39 @@
 `feedgap evals sweep` is a swarm batch with two more dimensions, the reasoning effort and the step
 limit. Its cells run setup by setup, cheapest-estimated first, and a setup whose failures already
 put the bar out of reach is eliminated. A stopped sweep is finished with `feedgap swarm resume`.
+
+`feedgap evals report` scores a batch's setups and recommends the cheapest that clears the bar.
 """
 
 from collections.abc import Mapping, Set
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, NoReturn
 
 import typer
 
 from feedgap.config.settings import REASONING_EFFORTS
+from feedgap.evals.bar import BarError, QualityBar, bar_path, load_bar
+from feedgap.evals.report import SetupResult, report_lines, setup_results
+from feedgap.evals.scores import run_score
 from feedgap.evals.setups import (
     DEFAULT_EFFORT_NAME,
     DEFAULT_GRID,
     EvalSetError,
     Grid,
+    Setup,
     build_eval_set,
 )
-from feedgap.feed.jsonl import import_feed
-from feedgap.losses.report import AnswerKeyMissing, read_truth
+from feedgap.evals.sweep import setup_of
+from feedgap.feed.identity import feed_fingerprint
+from feedgap.feed.jsonl import FeedError, import_feed
+from feedgap.losses.report import AnswerKeyMissing, judge_runs, read_truth
 from feedgap.packs.pack import load_packs
 from feedgap.personas.loader import persona_ids
-from feedgap.runs.store import DEFAULT_STORE_PATH
-from feedgap.shop.agent import SHOPPER_PROMPT_ID
-from feedgap.shop.missions import Mission
+from feedgap.pricing.prices import load_shipped_prices
+from feedgap.runs.store import DEFAULT_STORE_PATH, BatchRecord, RunStore, RunStoreError
+from feedgap.shop.agent import DEFAULT_MAX_STEPS, SHOPPER_PROMPT_ID, RunRecord
+from feedgap.shop.missions import Mission, MissionError, load_missions
 from feedgap.swarm.command import prepare_batch, start_batch
 from feedgap.swarm.plan import Plan, PlanError, choose_runners
 from feedgap.synth.write import DEFAULT_CLEAN_OUT
@@ -132,6 +142,91 @@ def sweep(
         dry_run=dry_run,
         max_steps=max(grid.max_steps),
     )
+
+
+# The options that name a batch and the clean feed and answer key it is judged against.
+BatchOption = Annotated[str, typer.Option("--batch", help="The batch ID, as the sweep printed it.")]
+FeedOption = Annotated[Path, typer.Option("--feed", help="The clean feed the batch ran on.")]
+AnswerKeyOption = Annotated[
+    Path, typer.Option("--answer-key", help="The clean feed's answer key, which judges every run.")
+]
+StoreOption = Annotated[Path, typer.Option("--store", help="The run store file.")]
+
+
+@evals_app.command("report")
+def report(
+    batch_id: BatchOption,
+    feed: FeedOption = DEFAULT_CLEAN_OUT / "feed.jsonl",
+    answer_key: AnswerKeyOption = DEFAULT_CLEAN_OUT / "answer_key.json",
+    store: StoreOption = DEFAULT_STORE_PATH,
+) -> None:
+    """Score each setup of a batch against the bar, and recommend the cheapest that clears it."""
+    measured = _measure(batch_id, feed, answer_key, store)
+    lines = report_lines(batch_id, measured.plan.model, measured.results, measured.bar)
+    if measured.left_out:
+        lines.insert(1, f"Left out: {measured.left_out}")
+    typer.echo("\n".join(lines))
+
+
+@dataclass(frozen=True)
+class _Measured:
+    """A batch judged and scored: its record, plan, the bar and each setup's results. `left_out`
+    says which runs couldn't be judged, or is empty."""
+
+    batch: BatchRecord
+    plan: Plan
+    bar: QualityBar | None
+    results: tuple[SetupResult, ...]
+    left_out: str
+
+
+def _measure(batch_id: str, feed: Path, answer_key: Path, store_path: Path) -> _Measured:
+    """Judge every saved run of the batch against the clean answer key and score each setup. It
+    reads only the store and files: no model is built."""
+    if not store_path.is_file():
+        _fail(f"There is no run store at {store_path}. Run `feedgap evals sweep` first.")
+    if not feed.is_file():
+        _fail(f"There is no clean feed at {feed}. Run `feedgap data generate --clean` to make one.")
+    try:
+        bar = load_bar(bar_path())
+        store = RunStore.open(store_path)
+        batch = store.load_batch(batch_id)
+        plan = Plan.from_mapping(batch.plan)
+        packs = load_packs()
+        products = import_feed(feed)
+        truth = read_truth(products, answer_key, packs)
+        missions = load_missions(packs=packs)
+    except (BarError, RunStoreError, PlanError, FeedError, AnswerKeyMissing, MissionError) as error:
+        _fail(str(error))
+    selection = judge_runs(store.batch_runs(batch_id), missions, truth, feed_fingerprint(products))
+    provider, _, model_id = plan.model.partition(":")
+    price = load_shipped_prices().price_for(provider, model_id)
+    # Each setup's planned cells, in the plan's order.
+    planned: dict[Setup, int] = {}
+    for cell in plan.cells():
+        planned[setup_of(cell)] = planned.get(setup_of(cell), 0) + 1
+    scored = [
+        (_setup_of_run(judged.record), run_score(judged, price)) for judged in selection.judged
+    ]
+    results = setup_results(planned, scored, bar, eliminates=plan.eliminates)
+    return _Measured(
+        batch, plan, bar, results, _left_out(selection.other_feed, selection.unknown_mission)
+    )
+
+
+def _setup_of_run(record: RunRecord) -> Setup:
+    """The setup a saved run ran with. A run from before stage 6 recorded no step limit: it ran
+    with the default."""
+    return Setup.of(record.runner, record.reasoning_effort, record.max_steps or DEFAULT_MAX_STEPS)
+
+
+def _left_out(other_feed: int, unknown_mission: int) -> str:
+    parts: list[str] = []
+    if other_feed:
+        parts.append(f"{other_feed} runs on another feed")
+    if unknown_mission:
+        parts.append(f"{unknown_mission} runs of unknown missions")
+    return ", ".join(parts)
 
 
 def _runners(text: str) -> tuple[str, ...]:

@@ -18,8 +18,18 @@ from feedgap.config.errors import ConfigError
 from feedgap.config.model_ref import ModelRef
 from feedgap.config.roles import Role
 from feedgap.config.settings import Settings, load_settings
-from feedgap.evals.bar import BarError, bar_path, load_bar
-from feedgap.evals.sweep import Elimination, elimination_lines, run_passes
+from feedgap.evals.bar import BarError, bar_path, bar_text, load_bar
+from feedgap.evals.scores import run_cost
+from feedgap.evals.setups import Setup
+from feedgap.evals.sweep import (
+    Elimination,
+    cheapest_first,
+    elimination_lines,
+    measured_costs,
+    order_cells,
+    run_passes,
+    setup_of,
+)
 from feedgap.feed.identity import feed_fingerprint
 from feedgap.feed.jsonl import FeedError, import_feed
 from feedgap.gateway.build import build_gateway
@@ -85,10 +95,12 @@ swarm_app = typer.Typer(help="Run many shoppers at once, as one batch within a b
 
 
 @dataclass(frozen=True)
-class _Setup:
+class BatchSetup:
     """Everything a batch needs that can be checked before any model call."""
 
     plan: Plan
+    # The feed the shoppers search, named in the resume hint of a sweep.
+    feed: Path
     # The `Skipped:` line, when the feed made the plan skip missions.
     skipped: str | None
     products: tuple[Product, ...]
@@ -179,7 +191,29 @@ def swarm(
         )
         return plan, skipped_line(chosen)
 
-    setup = _prepare(feed, answer_key, prompt_id, plan_from)
+    setup = prepare_batch(feed, answer_key, prompt_id, plan_from)
+    start_batch(
+        setup,
+        store=store,
+        workers=workers,
+        allow_unpriced=allow_unpriced,
+        dry_run=dry_run,
+        max_steps=max_steps,
+    )
+
+
+def start_batch(
+    setup: BatchSetup,
+    *,
+    store: Path,
+    workers: int,
+    allow_unpriced: bool,
+    dry_run: bool,
+    max_steps: int,
+) -> None:
+    """Print the dry run, or save a new batch for the plan and run it. `feedgap swarm` and
+    `feedgap evals sweep` both start their batches here. `max_steps` is the agent's step limit the
+    dry run's most calls show for a plan with one."""
     if dry_run:
         stored = _stored_costs(store, setup.plan.model)
         run_cap = setup.gateway_settings.run_budget if setup.price else None
@@ -194,6 +228,7 @@ def swarm(
             max_steps,
             setup.skipped,
             requests=requests,
+            sweep=_sweep_lines(setup, store) if setup.plan.eliminates else (),
         )
         typer.echo("\n".join(lines))
         return
@@ -210,7 +245,40 @@ def swarm(
     run_store = _open_store(store)
     run_store.save_batch(batch)
     gate = _gate_for(setup, saved=(), eliminate=True)
-    _run_and_report(setup, batch, setup.plan.cells(), run_store, workers, gate)
+    _run_and_report(
+        setup, batch, _ordered(setup, setup.plan.cells(), store), run_store, workers, gate
+    )
+
+
+def _ordered(setup: BatchSetup, cells: tuple[Cell, ...], store: Path) -> tuple[Cell, ...]:
+    """A sweep's cells, setup by setup cheapest-estimated first; other batches' as planned."""
+    if not setup.plan.eliminates:
+        return cells
+    return order_cells(cells, _setups_in_order(setup, store))
+
+
+def _setups_in_order(setup: BatchSetup, store: Path) -> tuple[Setup, ...]:
+    """The plan's setups, cheapest-estimated first from the store's runs on the model."""
+    setups = tuple(dict.fromkeys(setup_of(cell) for cell in setup.plan.cells()))
+    samples = [
+        (record.runner, record.max_steps, run_cost(record, setup.price))
+        for record in _stored_records(store, setup.plan.model)
+    ]
+    return cheapest_first(setups, measured_costs(samples), setup.price)
+
+
+def _sweep_lines(setup: BatchSetup, store: Path) -> list[str]:
+    """A sweep's dry-run lines: its setups in the order they run, and the quality bar."""
+    setups = _setups_in_order(setup, store)
+    try:
+        bar = load_bar(bar_path())
+    except BarError as error:
+        _fail(str(error))
+    eliminate = "" if bar is None else ", setups that can't clear it are eliminated"
+    return [
+        f"Setups:      {len(setups)}, cheapest first: {', '.join(s.id for s in setups)}",
+        f"Bar:         {bar_text(bar)}{eliminate}",
+    ]
 
 
 @swarm_app.command("resume")
@@ -276,7 +344,7 @@ def resume(
             )
         return stored_plan, None
 
-    setup = _prepare(feed, answer_key, stored_plan.prompt_id, same_plan)
+    setup = prepare_batch(feed, answer_key, stored_plan.prompt_id, same_plan)
     saved = [(_cell_of(run), run) for run in run_store.batch_runs(batch_id)]
     done = {cell for cell, _ in saved}
     missing = tuple(cell for cell in stored_plan.cells() if cell not in done)
@@ -295,11 +363,11 @@ def resume(
     typer.echo(
         f"Resuming batch {batch_id}: {len(missing)} of {len(stored_plan.cells())} cells left"
     )
-    _run_and_report(setup, resumed, missing, run_store, workers, gate)
+    _run_and_report(setup, resumed, _ordered(setup, missing, store), run_store, workers, gate)
 
 
 def _gate_for(
-    setup: _Setup, *, saved: Sequence[tuple[Cell, RunRecord]], eliminate: bool
+    setup: BatchSetup, *, saved: Sequence[tuple[Cell, RunRecord]], eliminate: bool
 ) -> Elimination | None:
     """The sweep's elimination, with `saved` runs counted; None when the batch isn't a sweep,
     elimination is turned off, or there is no quality bar file."""
@@ -332,7 +400,7 @@ def _cell_of(record: RunRecord) -> Cell:
     )
 
 
-def _check_runnable(setup: _Setup, *, allow_unpriced: bool) -> None:
+def _check_runnable(setup: BatchSetup, *, allow_unpriced: bool) -> None:
     """Fail before any model call for a plan that can't run yet, or can't be capped."""
     if setup.price is None and not allow_unpriced:
         _fail(
@@ -342,7 +410,7 @@ def _check_runnable(setup: _Setup, *, allow_unpriced: bool) -> None:
 
 
 def _run_and_report(
-    setup: _Setup,
+    setup: BatchSetup,
     batch: BatchRecord,
     cells: tuple[Cell, ...],
     store: RunStore,
@@ -365,7 +433,7 @@ def _run_and_report(
             setup.plan.cells(), gate.min_pass_rate, gate.passed, [(_cell_of(r), r) for r in runs]
         )
         summary += elimination_lines(final)
-    typer.echo("\n".join(summary + _loss_lines(setup, runs) + _stop_lines(batch.batch_id, result)))
+    typer.echo("\n".join(summary + _loss_lines(setup, runs) + _stop_lines(setup, batch, result)))
     # A batch stopped at its cap or by a rate limit did what it could; a run that ended `error`
     # is a failed command. Ctrl-C gives 130, the usual code for an interrupted command.
     if result.status is BatchStatus.STOPPED:
@@ -375,7 +443,7 @@ def _run_and_report(
 
 
 def _run(
-    setup: _Setup,
+    setup: BatchSetup,
     batch: BatchRecord,
     cells: tuple[Cell, ...],
     store: RunStore,
@@ -411,7 +479,7 @@ def _run(
 
 
 def _cell_runner(
-    setup: _Setup,
+    setup: BatchSetup,
     batch_id: str,
     gateway: Gateway,
     telemetry: SpanTelemetry,
@@ -423,14 +491,14 @@ def _cell_runner(
     def run_cell(cell: Cell) -> RunRecord:
         # Each run builds its own client and its own view of the feed: the view's search index
         # belongs to this run's thread alone.
-        # The cell's own effort, since a sweep's cells differ in it; `_prepare` checked the model
-        # takes it.
+        # The cell's own effort, since a sweep's cells differ in it; `prepare_batch` checked the
+        # model takes it.
         model = chat_model_for(Role.PERSONA, replace(setup.settings, reasoning_effort=cell.effort))
         mission = setup.missions[cell.mission_id]
         view = FeedView.of(setup.products, setup.packs)
         persona = setup.personas[cell.persona_id] if cell.persona_id else None
         if cell.runner == "workflow":
-            # `_prepare` loads the workflow prompt whenever the plan has workflow cells.
+            # `prepare_batch` loads the workflow prompt whenever the plan has workflow cells.
             assert setup.workflow_prompt is not None
             return run_workflow(
                 model,
@@ -481,7 +549,7 @@ PlanFrom = Callable[
 ]
 
 
-def _prepare(feed: Path, answer_key: Path, prompt_id: str, plan_from: PlanFrom) -> _Setup:
+def prepare_batch(feed: Path, answer_key: Path, prompt_id: str, plan_from: PlanFrom) -> BatchSetup:
     """Check the feed, the settings and the prompt, and build the plan. Fails naming a problem."""
     if not feed.is_file():
         _fail(f"There is no feed at {feed}. Run `feedgap data generate` to make one.")
@@ -517,8 +585,9 @@ def _prepare(feed: Path, answer_key: Path, prompt_id: str, plan_from: PlanFrom) 
         _fail("\n".join(["Configuration problems:", *(f"  - {p}" for p in error.problems)]))
     model_ref = settings.models[Role.PERSONA]
     prices = load_shipped_prices()
-    return _Setup(
+    return BatchSetup(
         plan=plan,
+        feed=feed,
         skipped=skipped,
         products=products,
         packs=packs,
@@ -536,7 +605,7 @@ def _prepare(feed: Path, answer_key: Path, prompt_id: str, plan_from: PlanFrom) 
     )
 
 
-def _loss_lines(setup: _Setup, runs: Sequence[RunRecord]) -> list[str]:
+def _loss_lines(setup: BatchSetup, runs: Sequence[RunRecord]) -> list[str]:
     """The batch's verdicts and loss classes, or why its runs can't be judged."""
     try:
         truth = read_truth(setup.products, setup.answer_key, setup.packs)
@@ -546,9 +615,12 @@ def _loss_lines(setup: _Setup, runs: Sequence[RunRecord]) -> list[str]:
     return loss_summary_lines(judge_runs(runs, setup.missions, truth, fingerprint))
 
 
-def _stop_lines(batch_id: str, result: BatchResult) -> list[str]:
-    """Why the batch stopped early and how to finish it; nothing for a finished batch."""
-    resume = f"Finish it later with: feedgap swarm resume {batch_id}"
+def _stop_lines(setup: BatchSetup, batch: BatchRecord, result: BatchResult) -> list[str]:
+    """Why the batch stopped early and how to finish it; nothing for a finished batch. A sweep
+    runs on the clean feed, not the default one, so its hint names its feed and answer key."""
+    resume = f"Finish it later with: feedgap swarm resume {batch.batch_id}"
+    if setup.plan.eliminates:
+        resume += f" --feed {setup.feed} --answer-key {setup.answer_key}"
     if result.status is BatchStatus.RATE_LIMITED:
         wait = result.retry_after_seconds or 0
         return [f"The provider asks to wait {wait:g} seconds (a daily limit?).", resume]
@@ -571,6 +643,14 @@ def _caps_text(batch: BatchRecord) -> str:
 def _model_text(model: ModelRef) -> str:
     """A model as `provider:model ID`, as settings and the price file name it."""
     return f"{model.provider}:{model.model_id}"
+
+
+def _stored_records(store: Path, model: str) -> tuple[RunRecord, ...]:
+    """Every stored run on `model` (`provider:model ID`); none when there is no store yet."""
+    if not store.exists():
+        return ()
+    provider, _, model_id = model.partition(":")
+    return _open_store(store).select(RunFilter(provider=provider, model=model_id))
 
 
 def _stored_costs(store: Path, model: str) -> list[Decimal]:

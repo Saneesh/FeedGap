@@ -19,7 +19,7 @@ from feedgap.losses.report import JudgedRun
 from feedgap.pricing.cost import call_cost, total_cost
 from feedgap.pricing.prices import ModelPrice
 from feedgap.runs.summary import nearest_rank
-from feedgap.shop.agent import Step
+from feedgap.shop.agent import RunRecord, Step
 
 # The verdicts in which the customer got the right outcome.
 _PASSING = frozenset({Verdict.RIGHT_PICK, Verdict.RIGHT_NO_PICK})
@@ -81,11 +81,17 @@ def run_score(judged: JudgedRun, price: ModelPrice | None) -> RunScore:
     record = judged.record
     return RunScore(
         verdict=judged.judgement.verdict,
-        cost=total_cost(_original_cost(step, price) for step in record.steps),
+        cost=run_cost(record, price),
         calls=len(record.steps),
         latency_seconds=sum(step.duration_seconds for step in record.steps),
         persona_id=record.persona_id,
     )
+
+
+def run_cost(record: RunRecord, price: ModelPrice | None) -> Decimal | None:
+    """What the run cost, its cached calls priced at what they cost when first made; None when
+    any call's cost is unknown."""
+    return total_cost(_original_cost(step, price) for step in record.steps)
 
 
 def _original_cost(step: Step, price: ModelPrice | None) -> Decimal | None:

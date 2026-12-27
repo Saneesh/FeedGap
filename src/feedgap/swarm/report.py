@@ -37,16 +37,19 @@ def dry_run_lines(
     skipped: str | None = None,
     *,
     requests: RequestEstimate,
+    sweep: Sequence[str] = (),
 ) -> list[str]:
     """The plan, the most calls it could make, its estimated requests and days, its estimated cost,
     the caps and the rate limits.
 
-    `skipped`, from `skipped_line`, follows the missions.
+    `skipped`, from `skipped_line`, follows the missions; a sweep's `sweep` lines (its setups and
+    bar) follow the cells.
     """
     cells = len(plan.cells())
     lines = [
         "Swarm plan (dry run)",
         f"Cells:       {cells} ({_shape(plan)})",
+        *sweep,
         f"Personas:    {', '.join(persona or 'none' for persona in plan.personas)}",
         f"Missions:    {', '.join(plan.missions)}",
         *([skipped] if skipped else []),
@@ -74,7 +77,11 @@ def _prompts_text(plan: Plan) -> str:
 
 def _most_calls_text(plan: Plan, max_steps: int) -> str:
     """The most model calls: up to `max_steps` per agent cell, and a fixed few per workflow cell."""
-    counts = Counter(cell.runner for cell in plan.cells())
+    cells = plan.cells()
+    if len({cell.max_steps for cell in cells if cell.runner == "agent"}) > 1:
+        # A sweep: agent cells differ in their step limit.
+        return f"{sum(cell.max_steps for cell in cells)} (each cell at most its step limit)"
+    counts = Counter(cell.runner for cell in cells)
     if set(counts) == {"agent"}:
         cells = counts["agent"]
         return f"{cells * max_steps} ({_count(cells, 'cell')} × at most {max_steps} steps)"
@@ -104,13 +111,19 @@ def _requests_text(requests: RequestEstimate, requests_a_day: int) -> str:
 
 
 def _shape(plan: Plan) -> str:
-    """How the cell count comes about, such as `3 personas × 6 missions × 1 repeat × 1 runner`."""
+    """How the cell count comes about, such as `3 personas × 6 missions × 1 repeat × 1 runner`,
+    or for a sweep `... × 9 setups`."""
+    if plan.eliminates:
+        setups = {(cell.runner, cell.effort, cell.max_steps) for cell in plan.cells()}
+        last = _count(len(setups), "setup")
+    else:
+        last = _count(len(plan.runners), "runner")
     return " × ".join(
         (
             _count(len(plan.personas), "persona"),
             _count(len(plan.missions), "mission"),
             _count(plan.repeats, "repeat"),
-            _count(len(plan.runners), "runner"),
+            last,
         )
     )
 

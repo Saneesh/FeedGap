@@ -101,7 +101,7 @@ chat model, sleeps for real, or opens a network connection.
   with no bar file nothing is skipped. Implement elimination in the scheduler, judging each finished
   run with stage 5's judge against the clean answer key. Verify: the tests pass, and the test with 4
   cells on 2 workers still passes.
-- [ ] 5.5 First failing tests, with Typer's test runner: `feedgap evals sweep --dry-run` lists 9 setups
+- [x] 5.5 First failing tests, with Typer's test runner: `feedgap evals sweep --dry-run` lists 9 setups
   and 162 cells on the clean feed; `--runners agent --efforts default --max-steps 8` gives one setup
   of 18 cells; it uses `data/generated/clean/` by default and, when that feed is missing, fails naming
   `feedgap data generate --clean`; it uses the batch caps. Implement the command. Verify: the tests pass, and `feedgap evals

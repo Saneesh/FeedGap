@@ -15,6 +15,7 @@ from feedgap.config.settings import (
     load_settings,
     parse_reasoning_effort,
 )
+from feedgap.evals.command import evals_app
 from feedgap.feed.identity import feed_fingerprint
 from feedgap.feed.jsonl import FeedError, import_feed
 from feedgap.gateway.build import build_gateway
@@ -96,6 +97,7 @@ app.add_typer(data_app, name="data")
 runs_app = typer.Typer(help="Compare stored shopper runs, or show one. Calls no model.")
 app.add_typer(runs_app, name="runs")
 app.add_typer(swarm_app, name="swarm")
+app.add_typer(evals_app, name="evals")
 
 StoreOption = Annotated[Path, typer.Option("--store", help="The run store file.")]
 

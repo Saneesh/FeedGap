@@ -92,7 +92,7 @@ chat model, sleeps for real, or opens a network connection.
   for each runner and max steps, falling back to the step limit; 540 requests at 100 a day print
   "about 6 days at 100 requests a day"; the dry run makes no model call. Implement the estimate.
   Verify: the tests pass, and `feedgap swarm --dry-run` shows the days.
-- [ ] 5.3 First failing tests: with the store showing the workflow cheaper per run than the agent, the
+- [x] 5.3 First failing tests: with the store showing the workflow cheaper per run than the agent, the
   workflow setups' cells are scheduled first; with an empty store, setups are ordered by their price
   estimate; ties keep the grid's order. Implement the order. Verify: the tests pass.
 - [ ] 5.4 First failing tests, with fake runs: with a 0.9 bar and 18 cells, the second failure of a

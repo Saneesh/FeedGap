@@ -70,7 +70,7 @@ chat model, sleeps for real, or opens a network connection.
 - [x] 4.1 First failing tests: an agent with effort low and 4 steps is `agent/low/4`; a workflow with no
   effort is `workflow/default/3`, whatever max steps it is given; the default grid is 9 setups (6
   agent, 3 workflow). Implement setups and the grid in `evals/setups.py`. Verify: the tests pass.
-- [ ] 4.2 First failing tests, on prepared runs: `right_pick` and `right_no_pick` pass, `wrong_pick`,
+- [x] 4.2 First failing tests, on prepared runs: `right_pick` and `right_no_pick` pass, `wrong_pick`,
   `missed` and `not_judged` fail, and `not_judged` is counted; 3 passes in 4 runs costing $0.004 give
   pass rate 0.75, a Wilson interval of about 0.30 to 0.95, and $0.00133 per completed mission; no
   passes give cost "none"; a cached run counts at its original cost; scores are also given per

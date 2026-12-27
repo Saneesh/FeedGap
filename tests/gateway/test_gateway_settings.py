@@ -94,3 +94,14 @@ def test_an_invalid_value_names_its_setting(
 
     with pytest.raises(ConfigError, match=name):
         load_gateway_settings(env_file=tmp_path / "missing.env")
+
+
+def test_daily_request_limit_defaults_to_100(tmp_path: Path) -> None:
+    assert load_gateway_settings(env_file=tmp_path / "missing.env").rate_rpd == 100
+
+
+def test_a_daily_request_limit_of_0_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("FEEDGAP_RATE_RPD", "0")
+
+    with pytest.raises(ConfigError, match="FEEDGAP_RATE_RPD"):
+        load_gateway_settings(env_file=tmp_path / "missing.env")

@@ -91,15 +91,26 @@ StoreOption = Annotated[Path, typer.Option("--store", help="The run store file."
 @config_app.command("check")
 def check() -> None:
     """Show which model each role uses and whether its provider has a key. Calls no provider."""
+    problems: list[str] = []
+    settings = gateway = None
+    # Both groups of settings are checked, so every problem is listed at once.
     try:
         settings = load_settings()
     except ConfigError as error:
+        problems.extend(error.problems)
+    try:
+        gateway = load_gateway_settings()
+    except ConfigError as error:
+        problems.extend(error.problems)
+    if problems or settings is None or gateway is None:
         typer.echo("Configuration problems:", err=True)
-        for problem in error.problems:
+        for problem in problems:
             typer.echo(f"  - {problem}", err=True)
-        raise typer.Exit(code=1) from error
+        raise typer.Exit(code=1)
     for line in describe(settings):
         typer.echo(line)
+    typer.echo(f"Reasoning effort: {settings.reasoning_effort or 'provider default'}")
+    typer.echo(f"Daily requests:   {gateway.rate_rpd} requests a day, for estimates only")
 
 
 def describe(settings: Settings) -> list[str]:

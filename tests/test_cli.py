@@ -48,3 +48,28 @@ def test_check_makes_no_network_connection(monkeypatch: pytest.MonkeyPatch) -> N
     result = runner.invoke(app, ["config", "check"])
 
     assert result.exit_code == 0, result.output
+
+
+def test_check_shows_the_reasoning_effort_and_the_daily_request_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "groq:default-model")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test-secret")
+
+    result = runner.invoke(app, ["config", "check"])
+
+    assert result.exit_code == 0, result.output
+    assert "provider default" in result.stdout
+    assert "100 requests a day, for estimates only" in result.stdout
+
+
+def test_check_shows_a_set_reasoning_effort(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "groq:default-model")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test-secret")
+    monkeypatch.setenv("FEEDGAP_REASONING_EFFORT", "high")
+
+    result = runner.invoke(app, ["config", "check"])
+
+    assert result.exit_code == 0, result.output
+    assert "high" in result.stdout
+    assert "provider default" not in result.stdout

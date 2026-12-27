@@ -14,6 +14,10 @@ from feedgap.config.model_ref import EXPECTED_FORM, ModelRef, parse_model_ref
 from feedgap.config.roles import Role, parse_role_overrides, resolve_models
 
 DEFAULT_MODEL_SETTING = "FEEDGAP_DEFAULT_MODEL"
+REASONING_EFFORT_SETTING = "FEEDGAP_REASONING_EFFORT"
+# How hard a reasoning model thinks before it answers, as Groq names the levels. More effort spends
+# more reasoning tokens, which are billed as output.
+REASONING_EFFORTS = ("low", "medium", "high")
 ENV_FILE = Path(".env")
 
 
@@ -23,6 +27,7 @@ class _EnvironmentSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 
     feedgap_default_model: str = ""
+    feedgap_reasoning_effort: str = ""
     groq_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
@@ -41,11 +46,13 @@ class _EnvironmentSettings(BaseSettings):
 
 @dataclass(frozen=True)
 class Settings:
-    """Validated configuration: models per role, and the API key of each provider in use."""
+    """Validated configuration: models per role, the API key of each provider in use, and the
+    reasoning effort (None: send none, so the provider's default applies)."""
 
     default_model: ModelRef
     models: Mapping[Role, ModelRef]
     api_keys: Mapping[str, SecretStr]
+    reasoning_effort: str | None = None
 
 
 def load_settings(env_file: Path = ENV_FILE) -> Settings:
@@ -56,13 +63,26 @@ def load_settings(env_file: Path = ENV_FILE) -> Settings:
     problems: list[str] = []
     default = _collect(problems, lambda: _parse_default(raw.feedgap_default_model))
     overrides = _collect(problems, lambda: parse_role_overrides(_all_variables(env_file)))
+    effort = _collect(problems, lambda: parse_reasoning_effort(raw.feedgap_reasoning_effort))
     if problems or default is None or overrides is None:
         raise _without_keys(problems, api_keys)
     models = resolve_models(default, overrides)
     key_problems = missing_key_problems(default, models, api_keys)
     if key_problems:
         raise _without_keys(key_problems, api_keys)
-    return Settings(default_model=default, models=models, api_keys=api_keys)
+    return Settings(
+        default_model=default, models=models, api_keys=api_keys, reasoning_effort=effort
+    )
+
+
+def parse_reasoning_effort(value: str, setting: str = REASONING_EFFORT_SETTING) -> str | None:
+    """The effort `value` names, or None when it is empty; raise ConfigError for any other."""
+    text = value.strip().lower()
+    if not text:
+        return None
+    if text not in REASONING_EFFORTS:
+        raise ConfigError(f"{setting} is {value!r}; use one of: {', '.join(REASONING_EFFORTS)}.")
+    return text
 
 
 def _without_keys(problems: Sequence[str], api_keys: Mapping[str, SecretStr]) -> ConfigError:

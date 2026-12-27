@@ -31,7 +31,7 @@ chat model, sleeps for real, or opens a network connection.
 
 ## 2. Reasoning effort
 
-- [ ] 2.1 First failing tests: with no settings the reasoning effort is unset and `FEEDGAP_RATE_RPD`
+- [x] 2.1 First failing tests: with no settings the reasoning effort is unset and `FEEDGAP_RATE_RPD`
   is 100; `FEEDGAP_REASONING_EFFORT=low` is read; `max` fails naming `low`, `medium` and `high`;
   `FEEDGAP_RATE_RPD=0` fails; `feedgap config check` shows "provider default" and "100 requests a
   day, for estimates only". Implement both settings and document them in `.env.example`. Verify: the

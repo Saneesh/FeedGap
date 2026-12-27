@@ -23,6 +23,8 @@ class GatewaySettings:
     """Budgets in US dollars; rates per minute; waits in seconds.
 
     `retries` is how many times a failed call is tried again (so at most `retries + 1` attempts).
+    `rate_rpd` is the provider's daily request limit. It only estimates how many days a batch
+    needs; nothing waits for it, since a day is far longer than any wait worth making.
     `max_wait_seconds` is the longest `retry-after` the gateway waits out; a longer one means a
     daily limit, and the call fails at once instead.
     """
@@ -35,6 +37,7 @@ class GatewaySettings:
     max_wait_seconds: float
     cache: bool
     cache_path: Path
+    rate_rpd: int = 100
 
 
 class _EnvironmentSettings(BaseSettings):
@@ -46,6 +49,7 @@ class _EnvironmentSettings(BaseSettings):
     feedgap_batch_budget: str = "0.50"
     feedgap_rate_rpm: str = "30"
     feedgap_rate_tpm: str = "8000"
+    feedgap_rate_rpd: str = "100"
     feedgap_gateway_retries: str = "3"
     feedgap_gateway_max_wait: str = "60"
     feedgap_cache: str = "on"
@@ -63,6 +67,7 @@ def load_gateway_settings(env_file: Path = ENV_FILE) -> GatewaySettings:
     batch_budget = _money("FEEDGAP_BATCH_BUDGET", raw.feedgap_batch_budget, problems)
     rate_rpm = _whole("FEEDGAP_RATE_RPM", raw.feedgap_rate_rpm, 1, problems)
     rate_tpm = _whole("FEEDGAP_RATE_TPM", raw.feedgap_rate_tpm, 1, problems)
+    rate_rpd = _whole("FEEDGAP_RATE_RPD", raw.feedgap_rate_rpd, 1, problems)
     retries = _whole("FEEDGAP_GATEWAY_RETRIES", raw.feedgap_gateway_retries, 0, problems)
     max_wait = _seconds("FEEDGAP_GATEWAY_MAX_WAIT", raw.feedgap_gateway_max_wait, problems)
     cache = _switch("FEEDGAP_CACHE", raw.feedgap_cache, problems)
@@ -80,6 +85,7 @@ def load_gateway_settings(env_file: Path = ENV_FILE) -> GatewaySettings:
         max_wait_seconds=max_wait,
         cache=cache,
         cache_path=Path(cache_path),
+        rate_rpd=rate_rpd,
     )
 
 

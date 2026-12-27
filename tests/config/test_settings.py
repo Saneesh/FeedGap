@@ -82,3 +82,38 @@ def test_default_and_role_problems_are_reported_together(
         load_settings()
 
     assert len(excinfo.value.problems) == 2
+
+
+# The reasoning effort (stage 6): how hard a reasoning model thinks before it answers. Unset means
+# none is sent, and the provider's default applies.
+
+
+def test_reasoning_effort_is_unset_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "groq:some-model")
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+
+    assert load_settings().reasoning_effort is None
+
+
+def test_reasoning_effort_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "groq:some-model")
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    monkeypatch.setenv("FEEDGAP_REASONING_EFFORT", "low")
+
+    assert load_settings().reasoning_effort == "low"
+
+
+def test_an_unknown_reasoning_effort_fails_listing_the_allowed_ones(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "groq:some-model")
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    monkeypatch.setenv("FEEDGAP_REASONING_EFFORT", "max")
+
+    with pytest.raises(ConfigError) as excinfo:
+        load_settings()
+
+    message = str(excinfo.value)
+    assert "FEEDGAP_REASONING_EFFORT" in message
+    for effort in ("low", "medium", "high"):
+        assert effort in message

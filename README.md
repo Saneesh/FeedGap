@@ -383,6 +383,39 @@ method still finds, by planted problem kind. With `FEEDGAP_EMBEDDINGS=on` it add
 `--answer-key` and `--missions` take other files. The results, and what they say, are in
 [docs/stages/04-retrieval.md](docs/stages/04-retrieval.md).
 
+## Quality bar and the CI gate
+
+The quality bar (`src/feedgap/evals/data/quality_bar.json`) is the pass rate a shopper setup must
+reach on the clean feed. `feedgap evals sweep` measures the setups, `feedgap evals report --batch
+ID` recommends the cheapest that clears the bar, and `feedgap evals choose --batch ID --setup ID`
+records the choice in `chosen_setup.json`. `feedgap evals record` then copies that setup's model
+replies from the response cache into `recordings.jsonl`, with no live call. Both files are
+committed.
+
+`feedgap evals gate` runs in CI after the tests. It replays the recordings, with no API key and no
+network, and fails when:
+
+- the pass rate falls below the bar, for example after a change to the pick rule or the judge;
+- the cost per completed mission rises above the chosen setup's plus its tolerance (10% by
+  default), for example after a price file change;
+- the recordings are out of date: a change to a prompt, a tool or anything else the model reads
+  means the recorded conversation no longer happens.
+
+What it can't catch: the model itself answering differently today. Only a live eval sees that, and
+none runs in CI.
+
+To re-record after the model's input changes, measure the change with a live eval run first (it
+needs approval, since it costs quota), then:
+
+```bash
+uv run feedgap evals report --batch <id>
+uv run feedgap evals choose --batch <id> --setup <setup>
+uv run feedgap evals record          # from the cache; --allow-live asks before any paid call
+uv run feedgap evals gate
+```
+
+Until a setup is chosen, the gate prints "no setup chosen yet" and passes.
+
 ## Development
 
 ```bash
@@ -390,6 +423,7 @@ uv run ruff format      # format
 uv run ruff check       # lint
 uv run pyright          # type check (strict for src/)
 uv run pytest           # tests; they never call a real model or read your .env
+uv run feedgap evals gate   # the quality gate CI runs after the tests
 ```
 
 Planning follows spec-driven development with [OpenSpec](https://github.com/Fission-AI/OpenSpec): each

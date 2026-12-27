@@ -31,3 +31,7 @@ jobs:
         run: uv run pyright
       - name: Tests
         run: uv run pytest
+      # Replays the chosen shopper setup from its committed recordings: no API key, no network.
+      # It passes until a setup is chosen, then fails on quality, cost or stale recordings.
+      - name: Quality gate
+        run: uv run feedgap evals gate

@@ -146,7 +146,7 @@ chat model, sleeps for real, or opens a network connection.
   - **No key:** no API key is needed.
 
   Implement `evals/gate.py` and the command. Verify: the tests pass.
-- [ ] 7.5 Add the gate step to `.github/workflows/ci.yml` after `pytest`, with no key in its
+- [x] 7.5 Add the gate step to `.github/workflows/ci.yml` after `pytest`, with no key in its
   environment. Add a "Quality bar and the CI gate" section to `README.md`: what the gate catches and
   what it can't, and how to re-record. Verify: `uv run feedgap evals gate` exits 0 locally with no
   chosen setup yet, and every check passes.

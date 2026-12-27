@@ -18,6 +18,8 @@ from feedgap.config.errors import ConfigError
 from feedgap.config.model_ref import ModelRef
 from feedgap.config.roles import Role
 from feedgap.config.settings import Settings, load_settings
+from feedgap.evals.bar import BarError, bar_path, load_bar
+from feedgap.evals.sweep import Elimination, elimination_lines, run_passes
 from feedgap.feed.identity import feed_fingerprint
 from feedgap.feed.jsonl import FeedError, import_feed
 from feedgap.gateway.build import build_gateway
@@ -207,7 +209,8 @@ def swarm(
     )
     run_store = _open_store(store)
     run_store.save_batch(batch)
-    _run_and_report(setup, batch, setup.plan.cells(), run_store, workers)
+    gate = _gate_for(setup, saved=(), eliminate=True)
+    _run_and_report(setup, batch, setup.plan.cells(), run_store, workers, gate)
 
 
 @swarm_app.command("resume")
@@ -227,13 +230,22 @@ def resume(
         bool,
         typer.Option("--allow-unpriced", help="Run a model with no price, with no cost cap."),
     ] = False,
+    eliminate: Annotated[
+        bool,
+        typer.Option(
+            "--eliminate/--no-eliminate",
+            help="In a sweep, skip the cells of setups that can no longer clear the bar.",
+        ),
+    ] = True,
 ) -> None:
     """Run the cells of a stopped batch that have no saved run, with the batch's own plan.
 
     The plan holds each cell's effort and step limit; a stage 5 batch's plan, which has neither,
     runs with no effort and 8 steps, as its runs did.
 
-    The current caps apply; the batch's cost so far counts against the batch cap.
+    The current caps apply; the batch's cost so far counts against the batch cap. In a sweep,
+    elimination is worked out again from the saved runs, so an eliminated setup's cells stay
+    skipped unless `--no-eliminate` is given.
     """
     if not store.exists():
         _fail(f"There is no batch {batch_id!r}: there is no run store at {store}.")
@@ -265,12 +277,14 @@ def resume(
         return stored_plan, None
 
     setup = _prepare(feed, answer_key, stored_plan.prompt_id, same_plan)
-    done = {_cell_of(run) for run in run_store.batch_runs(batch_id)}
+    saved = [(_cell_of(run), run) for run in run_store.batch_runs(batch_id)]
+    done = {cell for cell, _ in saved}
     missing = tuple(cell for cell in stored_plan.cells() if cell not in done)
     if not missing:
         typer.echo(f"Batch {batch_id} is complete: all {len(done)} cells have a run.")
         return
     _check_runnable(setup, allow_unpriced=allow_unpriced)
+    gate = _gate_for(setup, saved=saved, eliminate=eliminate)
     # The current caps apply, so a batch stopped at its cap can be finished by raising it.
     resumed = replace(
         batch,
@@ -281,7 +295,28 @@ def resume(
     typer.echo(
         f"Resuming batch {batch_id}: {len(missing)} of {len(stored_plan.cells())} cells left"
     )
-    _run_and_report(setup, resumed, missing, run_store, workers)
+    _run_and_report(setup, resumed, missing, run_store, workers, gate)
+
+
+def _gate_for(
+    setup: _Setup, *, saved: Sequence[tuple[Cell, RunRecord]], eliminate: bool
+) -> Elimination | None:
+    """The sweep's elimination, with `saved` runs counted; None when the batch isn't a sweep,
+    elimination is turned off, or there is no quality bar file."""
+    if not setup.plan.eliminates or not eliminate:
+        return None
+    try:
+        bar = load_bar(bar_path())
+    except BarError as error:
+        _fail(str(error))
+    if bar is None:
+        return None
+    try:
+        truth = read_truth(setup.products, setup.answer_key, setup.packs)
+    except AnswerKeyMissing as error:
+        _fail(f"Elimination judges each run against the answer key: {error}")
+    passed = run_passes(setup.missions, truth)
+    return Elimination.of(setup.plan.cells(), bar.min_pass_rate, passed, saved)
 
 
 def _cell_of(record: RunRecord) -> Cell:
@@ -312,17 +347,24 @@ def _run_and_report(
     cells: tuple[Cell, ...],
     store: RunStore,
     workers: int,
+    gate: Elimination | None = None,
 ) -> None:
     typer.echo(f"Batch {batch.batch_id}: {len(cells)} cells on {workers} workers")
     typer.echo(f"Caps:  {_caps_text(batch)}")
     if setup.skipped:
         typer.echo(setup.skipped)
-    result = _run(setup, batch, cells, store, workers=workers)
+    result = _run(setup, batch, cells, store, workers=workers, gate=gate)
     # The whole batch, with the runs of any earlier call that this one resumed.
     runs = store.batch_runs(batch.batch_id)
     summary = batch_summary_lines(
         batch.batch_id, result.status, len(setup.plan.cells()), runs, result.cost
     )
+    if gate is not None:
+        # Worked out again from every saved run, so the lines cover earlier calls too.
+        final = Elimination.of(
+            setup.plan.cells(), gate.min_pass_rate, gate.passed, [(_cell_of(r), r) for r in runs]
+        )
+        summary += elimination_lines(final)
     typer.echo("\n".join(summary + _loss_lines(setup, runs) + _stop_lines(batch.batch_id, result)))
     # A batch stopped at its cap or by a rate limit did what it could; a run that ended `error`
     # is a failed command. Ctrl-C gives 130, the usual code for an interrupted command.
@@ -339,6 +381,7 @@ def _run(
     store: RunStore,
     *,
     workers: int,
+    gate: Elimination | None = None,
 ) -> BatchResult:
     """Run `cells` of `batch`, with logs and traces, sharing one gateway."""
     # A local model loads (and, the first time, downloads) here, before any chat model call. It is
@@ -360,6 +403,7 @@ def _run(
                 progress=typer.echo,
                 run_cap=batch.run_budget,
                 batch_cap=batch.batch_budget,
+                gate=gate,
             )
     finally:
         # Send the spans still queued, waiting at most a few seconds, even if the batch raised.

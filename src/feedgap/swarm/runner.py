@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Protocol
 
 from feedgap.gateway.retry import RateLimited
 from feedgap.pricing.cost import decimal_text, total_cost
@@ -25,17 +26,32 @@ from feedgap.telemetry.logs import log_event
 RunCell = Callable[[Cell], RunRecord]
 
 
+class CellGate(Protocol):
+    """Decides, before a cell starts, whether it is skipped. The scheduler gives it each finished
+    run, on the main thread, and goes on with the gate `after` returns; a gate never changes.
+
+    A `Protocol` names the methods a gate must have without a base class to inherit: the sweep's
+    elimination is one, and a test can pass any small class with the same two methods.
+    """
+
+    def skips(self, cell: Cell) -> bool: ...
+
+    def after(self, cell: Cell, record: RunRecord) -> "CellGate": ...
+
+
 @dataclass(frozen=True)
 class BatchResult:
     """How a batch ended, the runs it saved in this call, and the batch's whole cost.
 
     `retry_after_seconds` is the wait the provider asked for, when a rate limit stopped the batch.
+    `skipped` are the cells the gate skipped.
     """
 
     status: BatchStatus
     runs: tuple[RunRecord, ...]
     cost: Decimal
     retry_after_seconds: float | None = None
+    skipped: tuple[Cell, ...] = ()
 
 
 def run_batch(
@@ -48,6 +64,7 @@ def run_batch(
     progress: Callable[[str], None],
     run_cap: Decimal | None = None,
     batch_cap: Decimal | None = None,
+    gate: CellGate | None = None,
 ) -> BatchResult:
     """Run `cells` on `workers` threads, saving each run to `store` as it finishes.
 
@@ -65,10 +82,15 @@ def run_batch(
     wait than the gateway makes, as at a daily limit) ends it `rate_limited`; an interrupt
     (Ctrl-C) ends it `stopped`. Either way no new cell starts, the running cells finish and are
     saved, and the cell that failed is not saved, so `feedgap swarm resume` runs it again.
+
+    With a `gate`, a cell it skips when its turn comes isn't run or saved. Cells already running
+    when the gate closes on their setup finish and are saved. A batch with skipped cells still ends
+    `done`: the skips were decided, not left unfinished.
     """
     pending = list(cells)
     running: dict[Future[RunRecord], Cell] = {}
     saved: list[RunRecord] = []
+    skipped: list[Cell] = []
     cost = batch.cost
     status = BatchStatus.DONE
     retry_after: float | None = None
@@ -89,6 +111,10 @@ def run_batch(
                 and _fits(cost, len(running), run_cap=run_cap, batch_cap=batch_cap)
             ):
                 cell = pending.pop(0)
+                if gate is not None and gate.skips(cell):
+                    skipped.append(cell)
+                    _log("cell_skipped", batch, cell=cell.label())
+                    continue
                 running[pool.submit(run_cell, cell)] = cell
             if not running:
                 if status is BatchStatus.DONE and pending:
@@ -117,6 +143,8 @@ def run_batch(
                     continue
                 store.save(record)
                 saved.append(record)
+                if gate is not None:
+                    gate = gate.after(cell, record)
                 cost += _run_cost(record)
                 store.update_batch(batch.batch_id, BatchStatus.RUNNING, cost)
                 run_cost = total_cost(step.cost for step in record.steps)
@@ -130,8 +158,21 @@ def run_batch(
                 )
                 progress(_progress_line(len(saved), len(cells), cell, record))
     store.update_batch(batch.batch_id, status, cost)
-    _log("batch_finished", batch, status=status.value, runs_saved=len(saved), cost=_text(cost))
-    return BatchResult(status=status, runs=tuple(saved), cost=cost, retry_after_seconds=retry_after)
+    _log(
+        "batch_finished",
+        batch,
+        status=status.value,
+        runs_saved=len(saved),
+        cells_skipped=len(skipped),
+        cost=_text(cost),
+    )
+    return BatchResult(
+        status=status,
+        runs=tuple(saved),
+        cost=cost,
+        retry_after_seconds=retry_after,
+        skipped=tuple(skipped),
+    )
 
 
 def _log(event: str, batch: BatchRecord, *, run: str | None = None, **fields: object) -> None:

@@ -75,6 +75,8 @@ class Plan:
     feed_fingerprint: str
     efforts: tuple[str | None, ...] = (None,)
     max_steps: tuple[int, ...] = (DEFAULT_MAX_STEPS,)
+    # True for a sweep: a setup whose failures put the quality bar out of reach is eliminated.
+    eliminates: bool = False
 
     def cells(self) -> tuple[Cell, ...]:
         """Every cell, persona by persona, then mission, repeat, runner, effort and max steps."""
@@ -105,6 +107,7 @@ class Plan:
             "feed_fingerprint": self.feed_fingerprint,
             "efforts": [effort or DEFAULT_EFFORT_NAME for effort in self.efforts],
             "max_steps": list(self.max_steps),
+            "eliminates": self.eliminates,
         }
 
     @classmethod
@@ -127,6 +130,7 @@ class Plan:
                 None if effort == DEFAULT_EFFORT_NAME else str(effort) for effort in efforts
             ),
             max_steps=tuple(int(steps) for steps in data.get("max_steps", [DEFAULT_MAX_STEPS])),
+            eliminates=bool(data.get("eliminates", False)),
         )
 
 

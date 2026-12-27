@@ -95,7 +95,7 @@ chat model, sleeps for real, or opens a network connection.
 - [x] 5.3 First failing tests: with the store showing the workflow cheaper per run than the agent, the
   workflow setups' cells are scheduled first; with an empty store, setups are ordered by their price
   estimate; ties keep the grid's order. Implement the order. Verify: the tests pass.
-- [ ] 5.4 First failing tests, with fake runs: with a 0.9 bar and 18 cells, the second failure of a
+- [x] 5.4 First failing tests, with fake runs: with a 0.9 bar and 18 cells, the second failure of a
   setup skips its remaining cells, and the summary names it as eliminated with its runs so far; runs
   already in flight finish and are saved; resume skips the same cells; `--no-eliminate` runs them;
   with no bar file nothing is skipped. Implement elimination in the scheduler, judging each finished

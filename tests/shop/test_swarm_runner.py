@@ -317,3 +317,54 @@ def test_a_swarm_run_lets_a_daily_rate_limit_through_instead_of_ending_in_error(
 
     with pytest.raises(RateLimited):
         run_shopper(model, MODEL, PROMPT, MISSION, view, raise_on=(RateLimited,))
+
+
+class SkipAfterFirstRun:
+    """A fake gate: once any run has finished, every cell not yet started is skipped."""
+
+    def __init__(self, finished: int = 0) -> None:
+        self.finished = finished
+
+    def skips(self, cell: Cell) -> bool:
+        return self.finished > 0
+
+    def after(self, cell: Cell, record: RunRecord) -> "SkipAfterFirstRun":
+        return SkipAfterFirstRun(self.finished + 1)
+
+
+def test_a_gate_skips_the_cells_not_started_and_runs_in_flight_finish_and_are_saved(
+    view: FeedView, tmp_path: Path
+) -> None:
+    store = open_store(tmp_path)
+    plan_cells = cells(6)
+
+    result = run_batch(
+        plan_cells,
+        picking_cell(view, Gateway()),
+        batch=batch(),
+        store=store,
+        workers=2,
+        progress=lambda line: None,
+        gate=SkipAfterFirstRun(),
+    )
+
+    # Cells 1 and 2 started together; the first to finish shut the gate on cells 3 to 6.
+    assert sorted(run.repeat or 0 for run in store.batch_runs(BATCH_ID)) == [1, 2]
+    assert result.skipped == plan_cells[2:]
+    assert result.status is BatchStatus.DONE
+
+
+def test_without_a_gate_nothing_is_skipped(view: FeedView, tmp_path: Path) -> None:
+    store = open_store(tmp_path)
+
+    result = run_batch(
+        cells(3),
+        picking_cell(view, Gateway()),
+        batch=batch(),
+        store=store,
+        workers=2,
+        progress=lambda line: None,
+    )
+
+    assert result.skipped == ()
+    assert len(store.batch_runs(BATCH_ID)) == 3

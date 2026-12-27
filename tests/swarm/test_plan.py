@@ -263,3 +263,11 @@ def test_a_grid_plan_round_trips_with_default_written_for_no_effort() -> None:
     assert mapping["efforts"] == ["default", "low"]
     assert mapping["max_steps"] == [4]
     assert Plan.from_mapping(mapping) == original
+
+
+def test_a_sweep_plan_says_its_setups_can_be_eliminated_and_an_older_plan_says_not() -> None:
+    sweep = plan(eliminates=True)
+
+    assert Plan.from_mapping(sweep.to_mapping()).eliminates
+    older = {key: value for key, value in plan().to_mapping().items() if key != "eliminates"}
+    assert not Plan.from_mapping(older).eliminates

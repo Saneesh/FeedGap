@@ -18,7 +18,7 @@ chat model, sleeps for real, or opens a network connection.
 
 ## 1. The clean feed and the eval set
 
-- [ ] 1.1 First failing tests, with Typer's test runner: `feedgap data generate --clean --out DIR`
+- [x] 1.1 First failing tests, with Typer's test runner: `feedgap data generate --clean --out DIR`
   writes a feed, an answer key with 0 problems and the images, and prints "0 planted problems"; two
   runs with `--seed 7` give byte-identical feeds; the default folder is `data/generated/clean/`.
   Implement the option on top of `generate_clean_catalog`. Verify: the tests pass, and every

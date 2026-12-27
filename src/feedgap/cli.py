@@ -63,7 +63,13 @@ from feedgap.shop.workflow import (
 )
 from feedgap.swarm.command import swarm_app
 from feedgap.synth.answer_key import AnswerKeyError, read_answer_key
-from feedgap.synth.write import DEFAULT_COUNT, DEFAULT_OUT, DEFAULT_SEED, write_catalog
+from feedgap.synth.write import (
+    DEFAULT_CLEAN_OUT,
+    DEFAULT_COUNT,
+    DEFAULT_OUT,
+    DEFAULT_SEED,
+    write_catalog,
+)
 from feedgap.telemetry.logs import LOG_FILE_NAME, log_to_file
 from feedgap.telemetry.settings import load_telemetry_settings
 from feedgap.telemetry.tracing import setup_tracing
@@ -110,14 +116,25 @@ def describe(settings: Settings) -> list[str]:
 
 @data_app.command("generate")
 def generate(
-    out: Annotated[Path, typer.Option(help="Folder to write the catalog to.")] = DEFAULT_OUT,
+    out: Annotated[
+        Path | None,
+        typer.Option(
+            help=f"Folder to write the catalog to (default: {DEFAULT_OUT}, or {DEFAULT_CLEAN_OUT} "
+            "with --clean)."
+        ),
+    ] = None,
     seed: Annotated[int, typer.Option(help="Seed: the same seed gives the same catalog.")] = (
         DEFAULT_SEED
     ),
     count: Annotated[int, typer.Option(min=1, help="Number of products.")] = DEFAULT_COUNT,
+    clean: Annotated[
+        bool, typer.Option("--clean", help="Plant no problems: a feed for judging the shopper.")
+    ] = False,
 ) -> None:
     """Write a synthetic feed with planted problems, its answer key and spec images."""
-    written = write_catalog(out=out, seed=seed, count=count)
+    # `None` means "not given": the default folder depends on --clean.
+    folder = out if out is not None else (DEFAULT_CLEAN_OUT if clean else DEFAULT_OUT)
+    written = write_catalog(out=folder, seed=seed, count=count, clean=clean)
     typer.echo(f"Feed:       {written.feed}")
     typer.echo(f"Answer key: {written.answer_key} ({written.problem_count} planted problems)")
     typer.echo(f"Images:     {written.images} ({written.image_count} images)")

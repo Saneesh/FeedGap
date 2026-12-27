@@ -66,3 +66,40 @@ def test_generate_makes_no_network_connection(
     result = runner.invoke(app, ["data", "generate", "--out", str(tmp_path), "--count", "3"])
 
     assert result.exit_code == 0, result.output
+
+
+# `--clean` writes a feed with no planted problems: stage 6 judges the shopper on it, so that every
+# miss is the shopper's and not the feed's.
+
+
+def test_clean_writes_feed_answer_key_with_no_problems_and_images(tmp_path: Path) -> None:
+    out = tmp_path / "clean"
+
+    result = runner.invoke(app, ["data", "generate", "--clean", "--out", str(out), "--count", "9"])
+
+    assert result.exit_code == 0, result.output
+    assert len(import_feed(out / "feed.jsonl")) == 9
+    key = json.loads((out / "answer_key.json").read_text(encoding="utf-8"))
+    assert key["problems"] == []
+    assert len(list((out / "images").glob("*.png"))) == 9
+    assert "0 planted problems" in result.stdout
+
+
+def test_clean_with_the_same_seed_gives_the_same_feed(tmp_path: Path) -> None:
+    for name in ("a", "b"):
+        args = ["data", "generate", "--clean", "--seed", "7", "--count", "6"]
+        runner.invoke(app, [*args, "--out", str(tmp_path / name)])
+
+    assert (tmp_path / "a" / "feed.jsonl").read_bytes() == (
+        tmp_path / "b" / "feed.jsonl"
+    ).read_bytes()
+
+
+def test_clean_default_folder_is_data_generated_clean(isolated_settings: Path) -> None:
+    result = runner.invoke(app, ["data", "generate", "--clean"])
+
+    assert result.exit_code == 0, result.output
+    out = isolated_settings / "data" / "generated" / "clean"
+    assert len(import_feed(out / "feed.jsonl")) == 60
+    # The planted feed's folder is left alone.
+    assert not (isolated_settings / "data" / "generated" / "feed.jsonl").exists()

@@ -23,7 +23,7 @@ chat model, sleeps for real, or opens a network connection.
   runs with `--seed 7` give byte-identical feeds; the default folder is `data/generated/clean/`.
   Implement the option on top of `generate_clean_catalog`. Verify: the tests pass, and every
   synthetic-catalog test passes unchanged.
-- [ ] 1.2 First failing tests: the eval set with no options on the default clean feed has 3 personas
+- [x] 1.2 First failing tests: the eval set with no options on the default clean feed has 3 personas
   × 6 core missions × 1 repeat = 18 cells; a test mission whose requirements no clean product meets
   fails the build naming it; on the clean feed every core mission has at least one relevant product
   under stage 4's truth. Implement the eval set in `src/feedgap/evals/setups.py`. Verify: the tests

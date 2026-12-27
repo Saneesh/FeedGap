@@ -5,6 +5,9 @@ shared by every run in the process, so whatever it keeps (the rate-limit window,
 run's spending) covers all runs together. The parts are added in turn: retries (`retry.py`), the
 rate limit (`rate_limit.py`), the response cache (`cache.py`) and the budget (`budget.py`).
 
+In replay mode (stage 6) the gateway answers every call from recorded replies by cache key and
+never calls the model, so CI can rerun the chosen setup with no network and no API key.
+
 A `Gateway()` made with no parts just calls the model and prices the reply: what a run without a
 gateway did before stage 5, and what most tests use.
 """
@@ -52,6 +55,23 @@ class CallObserver(Protocol):
     def retried(self, attempt: int, error: str, wait_seconds: float) -> None:
         """Attempt `attempt` failed with `error`; the next is sent after `wait_seconds`."""
         ...
+
+
+class ReplySource(Protocol):
+    """Recorded replies by cache key: a dict of them, or the response cache itself."""
+
+    def get(self, key: str, /) -> AIMessage | None: ...
+
+
+class Unrecorded(Exception):
+    """Replay found no recorded reply for a call: what the model reads has changed since the
+    recording, so the recorded conversation no longer happens."""
+
+    def __init__(self, run_id: str) -> None:
+        self.run_id = run_id
+        super().__init__(
+            f"No recorded reply for this call of run {run_id}: the recordings are out of date."
+        )
 
 
 @dataclass(frozen=True)
@@ -104,6 +124,9 @@ class Gateway:
     goes to the provider, and without `budget` no run is capped. `max_output_tokens` is the client's
     cap on a reply, the most output a call can use. `sleep` and `random` are passed in so
     that tests never wait and their jitter is fixed.
+
+    With `replay`, every call is answered from it by cache key, and the rate limit, retries, cache
+    and budget are not used.
     """
 
     def __init__(
@@ -113,6 +136,7 @@ class Gateway:
         limiter: RateLimiter | None = None,
         cache: ResponseCache | None = None,
         budget: RunBudget | None = None,
+        replay: ReplySource | None = None,
         max_output_tokens: int = MAX_OUTPUT_TOKENS,
         sleep: Callable[[float], None] = time.sleep,
         random: Callable[[], float] = random_module.random,
@@ -121,11 +145,16 @@ class Gateway:
         self._limiter = limiter
         self._cache = cache
         self._budget = budget
+        self._replay = replay
         self._max_output_tokens = max_output_tokens
         # The settings every client is built with; part of what makes a call the same call.
         self._call_settings = {"temperature": TEMPERATURE, "max_tokens": max_output_tokens}
         self._sleep = sleep
         self._random = random
+
+    def call_key(self, messages: Sequence[BaseMessage], context: CallContext) -> str:
+        """The cache key of a call: the hash of everything the model reads, as `call` uses it."""
+        return cache_key(messages, context, self._call_settings)
 
     def check_budget(
         self, messages: Sequence[BaseMessage], context: CallContext, price: ModelPrice | None
@@ -135,7 +164,7 @@ class Gateway:
         `call` checks too; a run calls this first so that a refused call opens no model-call span.
         An unpriced model has no cap: its cost can't be known.
         """
-        if self._budget is None or price is None:
+        if self._budget is None or price is None or self._replay is not None:
             return
         most = most_call_cost(
             messages,
@@ -158,7 +187,10 @@ class Gateway:
         `price` is the model's price, or None when it is unpriced. `observer`, if given, is told of
         each rate-limit wait and each retry. An error the call can't get past
         is raised to the caller, which ends the run; so is `BudgetReached`, before any call.
+        In replay mode a call with no recorded reply raises `Unrecorded`.
         """
+        if self._replay is not None:
+            return _replayed(self._replay, self.call_key(messages, context), context, price)
         key = cache_key(messages, context, self._call_settings) if self._cache else None
         if self._cache and key:
             cached = self._cache.get(key)
@@ -216,6 +248,26 @@ class Gateway:
             rate_limit_wait_seconds=sum(waits),
             cached=False,
         )
+
+
+def _replayed(
+    replay: ReplySource, key: str, context: CallContext, price: ModelPrice | None
+) -> CallResult:
+    """A recorded reply, as if sent once with no wait, priced at today's `price` from the tokens
+    it recorded: so a price change shows in replayed costs."""
+    reply = replay.get(key)
+    if reply is None:
+        raise Unrecorded(context.run_id)
+    tokens = token_counts(reply)
+    cost = call_cost(
+        price,
+        input_tokens=tokens.input,
+        output_tokens=tokens.output,
+        cache_read_tokens=tokens.cache_read,
+    )
+    return CallResult(
+        reply=reply, tokens=tokens, cost=cost, attempts=1, rate_limit_wait_seconds=0.0, cached=False
+    )
 
 
 def _reported_total(tokens: TokenCounts) -> int | None:

@@ -126,7 +126,7 @@ chat model, sleeps for real, or opens a network connection.
   the file is sorted by key, one JSON object per line; a reply holding a string shaped like a Groq key
   is refused naming the call, and nothing is written. Implement `evals/recording.py`. Verify: the
   tests pass.
-- [ ] 7.2 First failing tests: in replay mode a recorded call returns its reply with 1 attempt, 0 wait
+- [x] 7.2 First failing tests: in replay mode a recorded call returns its reply with 1 attempt, 0 wait
   and the cost of its tokens at today's prices; an unrecorded call raises `Unrecorded` and ends the
   run `error`; the bound model is never invoked; no limiter wait or retry happens; no API key is read.
   Implement replay in the gateway. Verify: the tests pass, and every gateway test passes.

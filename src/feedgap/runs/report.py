@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 
 from feedgap.pricing.cost import decimal_text
+from feedgap.runs.store import DEFAULT_EFFORT
 from feedgap.runs.summary import Summary, cache_share_text, summarise
 from feedgap.shop.agent import RunRecord
 
@@ -28,10 +29,15 @@ class GroupField(StrEnum):
     RUNNER = "runner"
     BATCH = "batch"
     MERCHANT = "merchant"
+    EFFORT = "effort"
+    MAX_STEPS = "max_steps"
 
 
 # The group name for runs without a persona or a batch.
 NONE = "none"
+# The group name for runs stored before stage 6, which didn't record their step limit. Runs that
+# sent no reasoning effort group as `DEFAULT_EFFORT`, the name the `--effort` filter uses for them.
+UNKNOWN = "unknown"
 
 
 _GROUP_KEYS: dict[GroupField, Callable[[RunRecord], str]] = {
@@ -45,6 +51,10 @@ _GROUP_KEYS: dict[GroupField, Callable[[RunRecord], str]] = {
     GroupField.RUNNER: lambda record: record.runner,
     GroupField.BATCH: lambda record: record.batch_id or NONE,
     GroupField.MERCHANT: lambda record: record.merchant_id,
+    GroupField.EFFORT: lambda record: record.reasoning_effort or DEFAULT_EFFORT,
+    GroupField.MAX_STEPS: lambda record: (
+        str(record.max_steps) if record.max_steps is not None else UNKNOWN
+    ),
 }
 
 

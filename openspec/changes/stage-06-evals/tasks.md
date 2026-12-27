@@ -60,7 +60,7 @@ chat model, sleeps for real, or opens a network connection.
   version 3; a run with effort `high` and max steps 4 round-trips; a version 4 store is refused
   naming both versions. Implement format version 3 and the upgrade in one transaction. Verify: the
   tests pass, and every run-store test passes.
-- [ ] 3.2 First failing tests: `feedgap runs --by effort` groups runs as `effort=low`, `effort=high`
+- [x] 3.2 First failing tests: `feedgap runs --by effort` groups runs as `effort=low`, `effort=high`
   and `effort=default`; `--by max_steps` shows `unknown` for older runs; `--effort low --max-steps 4`
   selects only those. Implement the group fields and the filters. Verify: the tests pass, and
   `README.md` mentions `--effort` under the shop section.

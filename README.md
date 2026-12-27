@@ -150,6 +150,19 @@ uv run feedgap shop shallow-washer --runner workflow
 `feedgap swarm --runner both` runs every cell with each runner, so `feedgap runs --by runner` compares
 them on the same feed.
 
+### Reasoning effort
+
+`--effort low`, `medium` or `high` sets how hard a reasoning model thinks before it answers. It
+overrides `FEEDGAP_REASONING_EFFORT`; with neither, none is sent and the provider's default applies.
+More effort spends more reasoning tokens, which are billed as output. Only models listed in
+`src/feedgap/models/data/capabilities.json` accept it (on Groq, the GPT-OSS models); for any other
+model the command stops before calling it. The header shows the effort, and the run record keeps it
+with the step limit. **This calls the persona model**, as above:
+
+```bash
+uv run feedgap shop shallow-washer --effort low
+```
+
 ## Run a swarm
 
 A swarm runs many shoppers as one batch: every persona on every mission, as many times as you ask,
@@ -293,13 +306,16 @@ uv run feedgap runs show <run-id>                     # one run again, with its 
 
 Each block shows the number of runs and how they ended, the mean steps, the tokens, the model calls
 answered from the cache, the total cost, and the median, 95th-percentile and slowest model call.
-`--by` takes `prompt`, `provider`, `model`, `mission`, `outcome`, `day`, `persona`, `runner`, `batch`
-or `merchant`; runs with no persona or batch are grouped under `none`. `--persona`, `--runner`,
-`--batch` and `--merchant` filter by the same fields. `--since` takes a number of days, such as `28d`,
+`--by` takes `prompt`, `provider`, `model`, `mission`, `outcome`, `day`, `persona`, `runner`, `batch`,
+`merchant`, `effort` or `max_steps`; runs with no persona or batch are grouped under `none`, runs that
+sent no effort under `default`, and runs stored before stage 6 under `max_steps=unknown`. `--persona`,
+`--runner`, `--batch`, `--merchant`, `--effort` and `--max-steps` filter by the same fields. `--since` takes a number of days, such as `28d`,
 or a UTC date. See `uv run feedgap runs --help` for every filter.
 
 A run store written before stage 5 (format version 1) is upgraded the first time it's opened, after
-a copy is kept as `data/runs/runs.sqlite.v1.bak`. Its runs count as agent runs with no persona.
+a copy is kept as `data/runs/runs.sqlite.v1.bak`. Its runs count as agent runs with no persona. A
+store from stage 5 (format version 2) is upgraded the same way, after a copy is kept as
+`runs.sqlite.v2.bak`; its runs have no effort or step limit on record.
 
 **Without Phoenix:** if Phoenix isn't running, the run works as usual and prints one warning saying
 how to start it. To skip tracing altogether, set `FEEDGAP_TRACING=off` in `.env` or the environment.

@@ -209,7 +209,8 @@ class RunFilter:
     "and".
 
     `min_reasoning_tokens` keeps runs whose steps used at least that many reasoning tokens in
-    total; `min_call_seconds` keeps runs with at least one model call that long.
+    total; `min_call_seconds` keeps runs with at least one model call that long. `effort` is a
+    reasoning effort, or `default` for runs that sent none.
     """
 
     since: datetime | None = None
@@ -224,6 +225,12 @@ class RunFilter:
     merchant: str | None = None
     min_reasoning_tokens: int | None = None
     min_call_seconds: float | None = None
+    effort: str | None = None
+    max_steps: int | None = None
+
+
+# How `RunFilter.effort` names the runs that sent no reasoning effort (stored as NULL).
+DEFAULT_EFFORT = "default"
 
 
 @dataclass(frozen=True)
@@ -373,11 +380,18 @@ def _where(run_filter: RunFilter) -> tuple[str, tuple[object, ...]]:
         "runner": run_filter.runner,
         "batch_id": run_filter.batch,
         "merchant_id": run_filter.merchant,
+        "max_steps": run_filter.max_steps,
     }
     for column, value in columns.items():
         if value is not None:
             conditions.append(f"{column} = ?")
             values.append(value)
+    if run_filter.effort == DEFAULT_EFFORT:
+        # SQL's `= NULL` is never true, so a missing value needs `IS NULL`.
+        conditions.append("reasoning_effort IS NULL")
+    elif run_filter.effort is not None:
+        conditions.append("reasoning_effort = ?")
+        values.append(run_filter.effort)
     if run_filter.since is not None:
         # Every time is stored in the same UTC text format, so comparing text compares times.
         conditions.append("started_at >= ?")

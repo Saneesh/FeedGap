@@ -200,3 +200,48 @@ def test_runs_prints_the_provider_cache_share(tmp_path: Path) -> None:
 
     assert result.exit_code == 0, result.output
     assert "  prompt cache: 25% of input tokens" in result.output
+
+
+# Stage 6: the reasoning effort and step limit each run was made with.
+
+
+@pytest.fixture
+def setup_store(tmp_path: Path) -> Path:
+    path = tmp_path / "runs.sqlite"
+    store = RunStore.open(path)
+    store.save(picked_run("low-4", reasoning_effort="low", max_steps=4))
+    store.save(picked_run("low-8", reasoning_effort="low", max_steps=8))
+    store.save(picked_run("high-4", reasoning_effort="high", max_steps=4))
+    # A run from before stage 6: no effort and no step limit on record.
+    store.save(picked_run("older"))
+    return path
+
+
+def test_by_effort_groups_runs_with_default_for_no_effort(setup_store: Path) -> None:
+    output = _runs(setup_store, "--by", "effort")
+
+    assert "effort=low: 2 runs" in output
+    assert "effort=high: 1 run" in output
+    assert "effort=default: 1 run" in output
+
+
+def test_by_max_steps_shows_unknown_for_older_runs(setup_store: Path) -> None:
+    output = _runs(setup_store, "--by", "max_steps")
+
+    assert "max_steps=4: 2 runs" in output
+    assert "max_steps=8: 1 run" in output
+    assert "max_steps=unknown: 1 run" in output
+
+
+def test_effort_and_max_steps_filters_combine(setup_store: Path) -> None:
+    assert "All runs: 1 run" in _runs(setup_store, "--effort", "low", "--max-steps", "4")
+    assert "All runs: 2 runs" in _runs(setup_store, "--effort", "low")
+    assert "All runs: 1 run" in _runs(setup_store, "--effort", "default")
+
+
+def test_an_unknown_effort_filter_fails_naming_the_choices(setup_store: Path) -> None:
+    result = runner.invoke(cli.app, ["runs", "--store", str(setup_store), "--effort", "max"])
+
+    assert result.exit_code != 0
+    for choice in ("low", "medium", "high", "default"):
+        assert choice in result.output

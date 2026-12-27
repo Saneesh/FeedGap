@@ -9,7 +9,12 @@ import typer
 
 from feedgap.config.errors import ConfigError
 from feedgap.config.roles import Role
-from feedgap.config.settings import Settings, load_settings, parse_reasoning_effort
+from feedgap.config.settings import (
+    REASONING_EFFORTS,
+    Settings,
+    load_settings,
+    parse_reasoning_effort,
+)
 from feedgap.feed.identity import feed_fingerprint
 from feedgap.feed.jsonl import FeedError, import_feed
 from feedgap.gateway.build import build_gateway
@@ -33,7 +38,13 @@ from feedgap.retrieval.report import retrieval_report
 from feedgap.retrieval.settings import load_retrieval_settings
 from feedgap.retrieval.truth import Truth
 from feedgap.runs.report import GroupField, parse_since, runs_report
-from feedgap.runs.store import DEFAULT_STORE_PATH, RunFilter, RunStore, RunStoreError
+from feedgap.runs.store import (
+    DEFAULT_EFFORT,
+    DEFAULT_STORE_PATH,
+    RunFilter,
+    RunStore,
+    RunStoreError,
+)
 from feedgap.scan.compare import compare, expected_findings, findings_of
 from feedgap.scan.conflicts import check_feed_conflicts
 from feedgap.scan.gaps import scan_feed_gaps
@@ -410,6 +421,15 @@ def runs(
     min_call_seconds: Annotated[
         float | None, typer.Option(min=0, help="Only runs with a model call at least this long.")
     ] = None,
+    effort: Annotated[
+        str | None,
+        typer.Option(
+            help="Only runs with this reasoning effort, or default for runs that sent none."
+        ),
+    ] = None,
+    max_steps: Annotated[
+        int | None, typer.Option(min=1, help="Only runs with this step limit.")
+    ] = None,
 ) -> None:
     """Totals over the stored runs the filters select, grouped by up to two fields."""
     if ctx.invoked_subcommand is not None:
@@ -417,6 +437,9 @@ def runs(
     fields = by or []
     if len(fields) > 2:
         _fail("Give --by at most twice.")
+    effort_choices = (*REASONING_EFFORTS, DEFAULT_EFFORT)
+    if effort is not None and effort not in effort_choices:
+        _fail(f"Unknown effort {effort!r}. Give one of: {', '.join(effort_choices)}.")
     try:
         start = parse_since(since, now=utc_now()) if since is not None else None
     except ValueError as error:
@@ -434,6 +457,8 @@ def runs(
         merchant=merchant,
         min_reasoning_tokens=min_reasoning_tokens,
         min_call_seconds=min_call_seconds,
+        effort=effort,
+        max_steps=max_steps,
     )
     # A store that doesn't exist yet has no runs; reading it shouldn't create it.
     records = _open_store(store).select(run_filter) if store.exists() else ()

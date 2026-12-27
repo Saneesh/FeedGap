@@ -131,3 +131,34 @@ def test_message_ids_and_provider_metadata_dont_change_the_key() -> None:
 )
 def test_messages_repeat_and_call_settings_each_change_the_key(change: Callable[[], str]) -> None:
     assert change() != cache_key(MESSAGES, context(), {"temperature": 0})
+
+
+# The reasoning effort changes the reply, and what it costs, so replies made at different efforts
+# must never answer for each other.
+
+
+def test_low_and_high_effort_give_different_keys() -> None:
+    low = cache_key(MESSAGES, context(reasoning_effort="low"), {"temperature": 0})
+    high = cache_key(MESSAGES, context(reasoning_effort="high"), {"temperature": 0})
+
+    assert low != high
+
+
+def test_no_effort_is_hashed_as_null_so_it_differs_from_any_set_effort() -> None:
+    unset = cache_key(MESSAGES, context(), {"temperature": 0})
+
+    for effort in ("low", "medium", "high"):
+        assert unset != cache_key(MESSAGES, context(reasoning_effort=effort), {"temperature": 0})
+    # Saying "no effort" in the settings is the same call as leaving it out: both hash as null.
+    assert unset == cache_key(MESSAGES, context(), {"temperature": 0, "reasoning_effort": None})
+
+
+def test_the_same_messages_at_another_effort_are_not_a_hit(tmp_path: Path) -> None:
+    gateway = _gateway(tmp_path)
+    model = FakeModel([reply("low"), reply("high")])
+
+    gateway.call(model, MESSAGES, context(reasoning_effort="low"), PRICE)
+    second = gateway.call(model, MESSAGES, context(reasoning_effort="high"), PRICE)
+
+    assert len(model.received) == 2
+    assert second.cached is False

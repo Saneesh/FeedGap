@@ -43,7 +43,7 @@ chat model, sleeps for real, or opens a network connection.
   accepts no effort; every model in the capabilities file is in the price file. Write
   `src/feedgap/models/data/capabilities.json` and implement the check in `models/clients.py`.
   Verify: the tests pass, and the file is in the built wheel.
-- [ ] 2.3 First failing tests: the same messages at effort `low` and `high` give different cache keys;
+- [x] 2.3 First failing tests: the same messages at effort `low` and `high` give different cache keys;
   no effort is hashed as `null`, so its key differs from any set effort. Add the effort to the call settings the gateway hashes. Verify: the tests pass, and every
   gateway test passes.
 - [ ] 2.4 First failing tests, with the scripted model and Typer's test runner: `feedgap shop MISSION

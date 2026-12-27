@@ -42,7 +42,9 @@ class FakeModel:
         return item
 
 
-def context(run_id: str = "run-1", repeat: int | None = None) -> CallContext:
+def context(
+    run_id: str = "run-1", repeat: int | None = None, reasoning_effort: str | None = None
+) -> CallContext:
     return CallContext(
         run_id=run_id,
         model=MODEL,
@@ -51,4 +53,5 @@ def context(run_id: str = "run-1", repeat: int | None = None) -> CallContext:
         run=RunContext(
             runner="agent", persona_id=None, batch_id=None, repeat=repeat, merchant_id="demo"
         ),
+        reasoning_effort=reasoning_effort,
     )

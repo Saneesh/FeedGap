@@ -78,7 +78,9 @@ def cache_key(
     parts = {
         "provider": context.model.provider,
         "model": context.model.model_id,
-        "settings": dict(call_settings),
+        # The effort sits with the call settings. An unset one is hashed as null, so it never
+        # matches a set one.
+        "settings": {**call_settings, "reasoning_effort": context.reasoning_effort},
         "tools": context.tools_fingerprint,
         "repeat": context.run.repeat,
         "messages": [_what_the_model_reads(message) for message in messages],

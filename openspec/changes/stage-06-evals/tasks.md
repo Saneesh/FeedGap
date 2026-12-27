@@ -67,7 +67,7 @@ chat model, sleeps for real, or opens a network connection.
 
 ## 4. Scores and the quality bar
 
-- [ ] 4.1 First failing tests: an agent with effort low and 4 steps is `agent/low/4`; a workflow with no
+- [x] 4.1 First failing tests: an agent with effort low and 4 steps is `agent/low/4`; a workflow with no
   effort is `workflow/default/3`, whatever max steps it is given; the default grid is 9 setups (6
   agent, 3 workflow). Implement setups and the grid in `evals/setups.py`. Verify: the tests pass.
 - [ ] 4.2 First failing tests, on prepared runs: `right_pick` and `right_no_pick` pass, `wrong_pick`,

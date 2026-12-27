@@ -7,9 +7,10 @@ put the bar out of reach is eliminated. A stopped sweep is finished with `feedga
 `feedgap evals report` scores a batch's setups and recommends the cheapest that clears the bar.
 `feedgap evals choose` records the human's choice in the chosen setup file, which CI checks.
 `feedgap evals record` copies the chosen setup's replies from the response cache into the
-recordings file, which CI's gate replays.
+recordings file, which `feedgap evals gate` replays in CI.
 """
 
+import os
 from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -35,7 +36,14 @@ from feedgap.evals.chosen import (
     load_chosen,
     write_chosen,
 )
-from feedgap.evals.recording import Recorded, RecordingError, recordings_path, write_recordings
+from feedgap.evals.gate import RECORD_AGAIN, GateRun, annotations, check, clean_products
+from feedgap.evals.recording import (
+    Recorded,
+    RecordingError,
+    read_recordings,
+    recordings_path,
+    write_recordings,
+)
 from feedgap.evals.replay import (
     EvalFeed,
     PlaceholderChatModel,
@@ -52,6 +60,7 @@ from feedgap.evals.setups import (
     Grid,
     Setup,
     build_eval_set,
+    clean_truth,
 )
 from feedgap.evals.sweep import setup_of
 from feedgap.feed.identity import feed_fingerprint
@@ -61,6 +70,7 @@ from feedgap.gateway.cache import ResponseCache
 from feedgap.gateway.context import CallContext
 from feedgap.gateway.gateway import Gateway, Unrecorded
 from feedgap.gateway.settings import GatewaySettings, load_gateway_settings
+from feedgap.losses.classify import judge
 from feedgap.losses.report import AnswerKeyMissing, judge_runs, read_truth
 from feedgap.models.clients import chat_model_for
 from feedgap.packs.pack import load_packs
@@ -309,6 +319,78 @@ def record(
         f"Recorded {count} calls from {len(runs)} runs of {chosen.setup.id} to {path}. "
         "Commit it with the chosen setup file."
     )
+
+
+@evals_app.command("gate")
+def gate() -> None:
+    """Replay the chosen setup's recordings and fail if it no longer clears the bar at its cost.
+
+    It needs no API key and no network: CI runs it after the tests.
+    """
+    chosen = load_chosen(chosen_path())
+    if chosen is None:
+        typer.echo("The gate passes: no setup chosen yet, so there is nothing to check.")
+        return
+    path = recordings_path()
+    if not path.is_file():
+        _gate_failed(
+            [
+                f"There are no recordings at {path} for the chosen setup {chosen.setup.id}. "
+                "Run `feedgap evals record` and commit the file."
+            ]
+        )
+    try:
+        bar = load_bar(bar_path())
+        packs = load_packs()
+        missions = load_missions(packs=packs)
+        recordings = read_recordings(path)
+    except (BarError, MissionError, RecordingError) as error:
+        _gate_failed([str(error)])
+    if bar is None:
+        _gate_failed(
+            [
+                f"There is no quality bar file, but {chosen.setup.id} was chosen against "
+                f"{chosen.bar_id}. Restore {bar_path()}."
+            ]
+        )
+    products = clean_products(packs)
+    if FeedView.of(products, packs).fingerprint != chosen.feed_fingerprint:
+        _gate_failed(
+            [
+                "The clean feed changed: the catalog the gate generates is not the one the setup "
+                f"was chosen on, so the recordings no longer fit it. {RECORD_AGAIN}"
+            ]
+        )
+    prices = load_shipped_prices()
+    provider, _, model_id = chosen.setup.model.partition(":")
+    retrieval = load_retrieval_settings()
+    # One run at a time, every reply from the recordings, and a model that fails if called.
+    runs = run_eval_set(
+        chosen,
+        EvalFeed(products, packs, missions, prices),
+        Gateway(replay=recordings),
+        PlaceholderChatModel(),
+        embedder=load_embedder(retrieval),
+        reranker=load_reranker(retrieval),
+    )
+    truth = clean_truth(products, packs)
+    judged = [
+        GateRun(cell, record, judge(record, missions[cell.mission_id], truth).verdict)
+        for cell, record in runs
+    ]
+    outcome = check(chosen, bar, judged, prices.price_for(provider, model_id))
+    typer.echo("\n".join(outcome.lines))
+    if outcome.failures:
+        _gate_failed(list(outcome.failures))
+    typer.echo("The gate passes.")
+
+
+def _gate_failed(failures: list[str]) -> NoReturn:
+    """Print each failure, also as an annotation inside GitHub Actions, and exit 1."""
+    in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
+    for line in [*failures, *annotations(failures, in_actions=in_actions)]:
+        typer.echo(line)
+    raise typer.Exit(code=1)
 
 
 def _eval_feed(feed: Path, chosen: ChosenSetup) -> EvalFeed:

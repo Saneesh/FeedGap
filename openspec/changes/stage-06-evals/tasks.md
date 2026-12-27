@@ -134,7 +134,7 @@ chat model, sleeps for real, or opens a network connection.
   and prints the count, with no live call; a call missing from the cache stops it, naming the run
   and call, and leaves the old file unchanged; `--allow-live` is accepted only with a confirmation
   line naming the model and caps. Implement the command. Verify: the tests pass.
-- [ ] 7.4 First failing tests, with a prepared chosen setup, bar and recordings:
+- [x] 7.4 First failing tests, with a prepared chosen setup, bar and recordings:
   - **Pass:** the gate exits 0 and prints the scores next to the chosen ones.
   - **Pass rate below the bar:** a patched judge that counts two picks as wrong fails it, naming the
     rate, the bar and the runs.

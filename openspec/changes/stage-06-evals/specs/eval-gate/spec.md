@@ -67,6 +67,10 @@ Otherwise it SHALL exit 0, printing the scores next to the chosen setup's.
 - **WHEN** the price file raises the model's input price by 20% and the tolerance is 10%
 - **THEN** the gate exits non-zero, naming the new and the chosen cost per completed mission
 
+#### Scenario: A different clean feed
+- **WHEN** the clean feed the gate generates has a different fingerprint from the chosen setup's
+- **THEN** the gate exits non-zero, saying the feed changed and the recordings must be made again
+
 #### Scenario: Recordings out of date
 - **WHEN** the shopper prompt changes, so the first call's messages differ from the recording
 - **THEN** the gate exits non-zero, saying the recordings are out of date and must be recorded again

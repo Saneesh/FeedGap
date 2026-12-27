@@ -17,6 +17,9 @@ from feedgap.config.settings import Settings
 from feedgap.evals import command as evals_command
 from feedgap.evals.chosen import ChosenEvalSet, ChosenScores, ChosenSetup, ChosenSetupSpec
 from feedgap.feed.jsonl import import_feed
+from feedgap.gateway.cache import ResponseCache
+from feedgap.gateway.gateway import Gateway, ReplyHook
+from feedgap.gateway.settings import GatewaySettings
 from feedgap.packs.pack import load_packs
 from feedgap.shop.view import FeedView
 
@@ -70,6 +73,16 @@ def files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, feed: Path) -> Path:
     return recordings
 
 
+def no_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A live recording's gateway with the response cache but no rate limit, so no test waits
+    for real for room in the provider's per-minute limits."""
+
+    def build(settings: GatewaySettings, *, on_reply: ReplyHook | None = None) -> Gateway:
+        return Gateway(cache=ResponseCache(settings.cache_path), on_reply=on_reply)
+
+    monkeypatch.setattr(evals_command, "build_gateway", build)
+
+
 def scripted(monkeypatch: pytest.MonkeyPatch) -> list[Role]:
     """A live model that searches then picks, for each run; returns the roles it was built for."""
     model = ScriptedChatModel(replies=[tool_reply(SEARCH), tool_reply(PICK)] * RUNS)
@@ -80,6 +93,7 @@ def scripted(monkeypatch: pytest.MonkeyPatch) -> list[Role]:
         return model
 
     monkeypatch.setattr(evals_command, "chat_model_for", fake)
+    no_rate_limit(monkeypatch)
     return built
 
 

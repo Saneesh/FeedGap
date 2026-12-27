@@ -74,6 +74,11 @@ class Unrecorded(Exception):
         )
 
 
+# Told of every reply with its cache key and the call's context, whether replayed, cached or
+# live: how `feedgap evals record` collects the chosen setup's replies.
+ReplyHook = Callable[[str, CallContext, AIMessage], None]
+
+
 @dataclass(frozen=True)
 class TokenCounts:
     """The tokens a reply reports. None when the provider didn't report a count."""
@@ -126,7 +131,7 @@ class Gateway:
     that tests never wait and their jitter is fixed.
 
     With `replay`, every call is answered from it by cache key, and the rate limit, retries, cache
-    and budget are not used.
+    and budget are not used. `on_reply`, if given, is told of every reply with its cache key.
     """
 
     def __init__(
@@ -137,6 +142,7 @@ class Gateway:
         cache: ResponseCache | None = None,
         budget: RunBudget | None = None,
         replay: ReplySource | None = None,
+        on_reply: ReplyHook | None = None,
         max_output_tokens: int = MAX_OUTPUT_TOKENS,
         sleep: Callable[[float], None] = time.sleep,
         random: Callable[[], float] = random_module.random,
@@ -146,6 +152,7 @@ class Gateway:
         self._cache = cache
         self._budget = budget
         self._replay = replay
+        self._on_reply = on_reply
         self._max_output_tokens = max_output_tokens
         # The settings every client is built with; part of what makes a call the same call.
         self._call_settings = {"temperature": TEMPERATURE, "max_tokens": max_output_tokens}
@@ -190,12 +197,13 @@ class Gateway:
         In replay mode a call with no recorded reply raises `Unrecorded`.
         """
         if self._replay is not None:
-            return _replayed(self._replay, self.call_key(messages, context), context, price)
-        key = cache_key(messages, context, self._call_settings) if self._cache else None
+            key = self.call_key(messages, context)
+            return self._told(key, context, _replayed(self._replay, key, context, price))
+        key = self.call_key(messages, context) if self._cache or self._on_reply else None
         if self._cache and key:
             cached = self._cache.get(key)
             if cached is not None:
-                return _from_cache(cached)
+                return self._told(key, context, _from_cache(cached))
         # A cached reply costs nothing, so only a call that will reach the provider is checked.
         self.check_budget(messages, context, price)
         estimate = (
@@ -240,7 +248,7 @@ class Gateway:
         )
         if self._budget and cost is not None:
             self._budget.add(context.run_id, cost)
-        return CallResult(
+        result = CallResult(
             reply=reply,
             tokens=tokens,
             cost=cost,
@@ -248,6 +256,13 @@ class Gateway:
             rate_limit_wait_seconds=sum(waits),
             cached=False,
         )
+        return self._told(key, context, result)
+
+    def _told(self, key: str | None, context: CallContext, result: CallResult) -> CallResult:
+        """`result`, after telling `on_reply` of it."""
+        if self._on_reply and key:
+            self._on_reply(key, context, result.reply)
+        return result
 
 
 def _replayed(

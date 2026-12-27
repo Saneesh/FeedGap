@@ -160,7 +160,9 @@ that none does. It makes no model call.
 - the setup (runner, effort, max steps, prompt, model);
 - the bar ID it cleared and its measured pass rate;
 - its cost per completed mission, and a cost tolerance (default 10%);
-- the batch it came from.
+- the batch it came from;
+- the batch's eval set (personas, missions and repeats) and the clean feed's fingerprint, so the
+  gate can replay the same runs without the run store.
 
 The command SHALL refuse a setup that didn't clear the bar or isn't in the batch.
 

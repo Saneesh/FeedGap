@@ -53,6 +53,12 @@ def test_a_cleared_setup_is_written_with_its_scores_bar_batch_and_tolerance(
     assert written["bar_id"] == "bar/v1"
     assert written["batch_id"] == BATCH_ID
     assert written["cost_tolerance"] == 0.1
+    assert written["eval_set"] == {
+        "personas": ["careful/v1", "hurried/v1"],
+        "missions": ["slim-quiet-dishwasher"],
+        "repeats": 1,
+    }
+    assert written["feed_fingerprint"] == "f" * 64
     assert written["scores"]["runs"] == 2
     assert written["scores"]["pass_rate"] == 1.0
     assert written["scores"]["cost_per_completed"] == "0.001"

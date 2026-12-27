@@ -6,23 +6,42 @@ put the bar out of reach is eliminated. A stopped sweep is finished with `feedga
 
 `feedgap evals report` scores a batch's setups and recommends the cheapest that clears the bar.
 `feedgap evals choose` records the human's choice in the chosen setup file, which CI checks.
+`feedgap evals record` copies the chosen setup's replies from the response cache into the
+recordings file, which CI's gate replays.
 """
 
-from collections.abc import Mapping, Set
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence, Set
+from dataclasses import dataclass, replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, NoReturn
 
 import typer
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage
 
-from feedgap.config.settings import REASONING_EFFORTS
+from feedgap.config.errors import ConfigError
+from feedgap.config.model_ref import parse_model_ref
+from feedgap.config.roles import Role
+from feedgap.config.settings import REASONING_EFFORTS, load_settings
 from feedgap.evals.bar import BarError, QualityBar, bar_path, load_bar
 from feedgap.evals.chosen import (
     DEFAULT_COST_TOLERANCE,
     ChoiceError,
+    ChosenEvalSet,
+    ChosenSetup,
     choose,
     chosen_path,
+    load_chosen,
     write_chosen,
+)
+from feedgap.evals.recording import Recorded, RecordingError, recordings_path, write_recordings
+from feedgap.evals.replay import (
+    EvalFeed,
+    PlaceholderChatModel,
+    cell_label,
+    eval_cells,
+    run_eval_set,
 )
 from feedgap.evals.report import SetupResult, report_lines, setup_results
 from feedgap.evals.scores import run_score
@@ -37,15 +56,25 @@ from feedgap.evals.setups import (
 from feedgap.evals.sweep import setup_of
 from feedgap.feed.identity import feed_fingerprint
 from feedgap.feed.jsonl import FeedError, import_feed
+from feedgap.gateway.build import build_gateway
+from feedgap.gateway.cache import ResponseCache
+from feedgap.gateway.context import CallContext
+from feedgap.gateway.gateway import Gateway, Unrecorded
+from feedgap.gateway.settings import GatewaySettings, load_gateway_settings
 from feedgap.losses.report import AnswerKeyMissing, judge_runs, read_truth
+from feedgap.models.clients import chat_model_for
 from feedgap.packs.pack import load_packs
 from feedgap.personas.loader import persona_ids
+from feedgap.pricing.cost import total_cost
 from feedgap.pricing.prices import load_shipped_prices
+from feedgap.retrieval.local_models import load_embedder, load_reranker
+from feedgap.retrieval.settings import load_retrieval_settings
 from feedgap.runs.store import DEFAULT_STORE_PATH, BatchRecord, RunStore, RunStoreError
-from feedgap.shop.agent import DEFAULT_MAX_STEPS, SHOPPER_PROMPT_ID, RunRecord
+from feedgap.shop.agent import DEFAULT_MAX_STEPS, SHOPPER_PROMPT_ID, Outcome, RunRecord
 from feedgap.shop.missions import Mission, MissionError, load_missions
+from feedgap.shop.view import FeedView
 from feedgap.swarm.command import prepare_batch, start_batch
-from feedgap.swarm.plan import Plan, PlanError, choose_runners
+from feedgap.swarm.plan import Cell, Plan, PlanError, choose_runners
 from feedgap.synth.write import DEFAULT_CLEAN_OUT
 
 evals_app = typer.Typer(
@@ -203,6 +232,12 @@ def choose_command(
             batch_id=batch_id,
             prompt_id=measured.plan.prompt_id,
             model=measured.plan.model,
+            eval_set=ChosenEvalSet(
+                personas=measured.plan.personas,
+                missions=measured.plan.missions,
+                repeats=measured.plan.repeats,
+            ),
+            feed_fingerprint=measured.plan.feed_fingerprint,
             cost_tolerance=tolerance,
         )
     except ChoiceError as error:
@@ -211,6 +246,146 @@ def choose_command(
     write_chosen(path, chosen)
     typer.echo(f"Chose {chosen.setup.id} from batch {batch_id}, against {chosen.bar_id}.")
     typer.echo(f"Wrote {path}. Commit it: CI's gate checks the shopper against it.")
+
+
+@evals_app.command("record")
+def record(
+    feed: Annotated[
+        Path, typer.Option("--feed", help="The clean feed the setup was chosen on.")
+    ] = DEFAULT_CLEAN_OUT / "feed.jsonl",
+    allow_live: Annotated[
+        bool,
+        typer.Option(
+            "--allow-live",
+            help="Send calls missing from the cache to the model: a paid run, asked first.",
+        ),
+    ] = False,
+) -> None:
+    """Copy the chosen setup's replies from the response cache into the recordings file."""
+    chosen = load_chosen(chosen_path())
+    if chosen is None:
+        _fail("No setup has been chosen yet. Run `feedgap evals choose` first.")
+    eval_feed = _eval_feed(feed, chosen)
+    gateway_settings = _gateway_settings()
+    recorded: list[tuple[str, str, AIMessage]] = []
+
+    def collect(key: str, call: CallContext, reply: AIMessage) -> None:
+        recorded.append((call.run_id, key, reply))
+
+    if allow_live:
+        gateway, model, keep_going = _live(
+            chosen, gateway_settings, len(eval_cells(chosen)), collect
+        )
+    else:
+        # The response cache is the only source of replies: a call it lacks fails its run as
+        # unrecorded, and no model is ever called.
+        cache = ResponseCache(gateway_settings.cache_path)
+        gateway = Gateway(replay=cache, on_reply=collect)
+        model = PlaceholderChatModel()
+        keep_going = None
+    retrieval = load_retrieval_settings()
+    runs = run_eval_set(
+        chosen,
+        eval_feed,
+        gateway,
+        model,
+        embedder=load_embedder(retrieval),
+        reranker=load_reranker(retrieval),
+        keep_going=keep_going,
+    )
+    _check_complete(chosen, runs)
+    labels = {record.run_id: cell_label(cell) for cell, record in runs}
+    calls: dict[str, int] = {}
+    items: list[Recorded] = []
+    for run_id, key, reply in recorded:
+        calls[run_id] = calls.get(run_id, 0) + 1
+        items.append(Recorded(key, f"{labels[run_id]} call {calls[run_id]}", reply))
+    path = recordings_path()
+    try:
+        count = write_recordings(path, items)
+    except RecordingError as error:
+        _fail(str(error))
+    typer.echo(
+        f"Recorded {count} calls from {len(runs)} runs of {chosen.setup.id} to {path}. "
+        "Commit it with the chosen setup file."
+    )
+
+
+def _eval_feed(feed: Path, chosen: ChosenSetup) -> EvalFeed:
+    """The clean feed and what runs read with it; fails unless it is the setup's own feed."""
+    if not feed.is_file():
+        _fail(f"There is no clean feed at {feed}. Run `feedgap data generate --clean` to make one.")
+    try:
+        packs = load_packs()
+        products = import_feed(feed)
+        missions = load_missions(packs=packs)
+    except (FeedError, MissionError) as error:
+        _fail(str(error))
+    if FeedView.of(products, packs).fingerprint != chosen.feed_fingerprint:
+        _fail(
+            f"{feed} is not the feed the setup was chosen on: its fingerprint differs. "
+            "Give the clean feed the sweep ran on."
+        )
+    return EvalFeed(products, packs, missions, load_shipped_prices())
+
+
+def _gateway_settings() -> GatewaySettings:
+    try:
+        return load_gateway_settings()
+    except ConfigError as error:
+        _fail("\n".join(["Configuration problems:", *(f"  - {p}" for p in error.problems)]))
+
+
+def _live(
+    chosen: ChosenSetup,
+    settings: GatewaySettings,
+    runs: int,
+    collect: Callable[[str, CallContext, AIMessage], None],
+) -> tuple[Gateway, BaseChatModel, Callable[[Sequence[RunRecord]], bool]]:
+    """The gateway and model for a live recording, after the human confirms the paid run.
+    Calls in the cache still come from it; the batch cap stops the recording."""
+    typer.echo(
+        f"Calls not in the response cache go live to {chosen.setup.model}: a paid run of up to "
+        f"{runs} runs, capped at ${settings.run_budget} per run and ${settings.batch_budget} "
+        "in all."
+    )
+    if not typer.confirm("Run it?", default=False):
+        _fail("Nothing was recorded.")
+    try:
+        app_settings = load_settings()
+        model_ref = parse_model_ref(chosen.setup.model, "the chosen setup's model")
+    except ConfigError as error:
+        _fail("\n".join(["Configuration problems:", *(f"  - {p}" for p in error.problems)]))
+    # The chosen model and effort, whatever the settings name for everyday runs.
+    persona_settings = replace(
+        app_settings,
+        models={**app_settings.models, Role.PERSONA: model_ref},
+        reasoning_effort=chosen.setup.effort,
+    )
+    model = chat_model_for(Role.PERSONA, persona_settings)
+    gateway = build_gateway(settings, on_reply=collect)
+
+    def under_cap(done: Sequence[RunRecord]) -> bool:
+        spent = total_cost(step.cost for run in done for step in run.steps) or Decimal(0)
+        return spent < settings.batch_budget
+
+    return gateway, model, under_cap
+
+
+def _check_complete(chosen: ChosenSetup, runs: Sequence[tuple[Cell, RunRecord]]) -> None:
+    """Fail, writing nothing, unless every cell ran to its end with no error."""
+    for cell, run in runs:
+        if run.outcome is not Outcome.ERROR:
+            continue
+        if run.error and run.error.startswith(Unrecorded.__name__):
+            _fail(
+                f"{cell_label(cell)}: call {len(run.steps) + 1} is not in the response cache, so "
+                f"nothing was written and {recordings_path()} is unchanged. Run the chosen "
+                "setup's sweep cells again, or give --allow-live for a paid live run."
+            )
+        _fail(f"{cell_label(cell)} ended in an error, so nothing was written: {run.error}")
+    if len(runs) < len(eval_cells(chosen)):
+        _fail(f"The batch cap was reached after {len(runs)} runs, so nothing was written.")
 
 
 @dataclass(frozen=True)

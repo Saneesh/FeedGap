@@ -10,6 +10,7 @@ import pytest
 from feedgap.evals.bar import QualityBar
 from feedgap.evals.chosen import (
     ChoiceError,
+    ChosenEvalSet,
     choose,
     load_chosen,
     write_chosen,
@@ -24,6 +25,9 @@ MODEL = "groq:openai/gpt-oss-20b"
 BASELINE = Setup.of("agent", None, 8)
 AGENT_LOW = Setup.of("agent", "low", 4)
 WORKFLOW_LOW = Setup.of("workflow", "low", 3)
+EVAL_SET = ChosenEvalSet(personas=("careful/v1", None), missions=("m1",), repeats=1)
+# The batch's eval set and feed, which every `choose` call passes.
+BATCH = {"eval_set": EVAL_SET, "feed_fingerprint": "f" * 64}
 
 
 def results(bar: QualityBar | None = BAR) -> tuple[SetupResult, ...]:
@@ -42,7 +46,13 @@ def results(bar: QualityBar | None = BAR) -> tuple[SetupResult, ...]:
 
 def test_a_cleared_setup_is_chosen_with_its_scores_bar_batch_and_tolerance() -> None:
     chosen = choose(
-        results(), "workflow/low/3", BAR, batch_id="sweep-1", prompt_id="shopper/v2", model=MODEL
+        results(),
+        "workflow/low/3",
+        BAR,
+        batch_id="sweep-1",
+        prompt_id="shopper/v2",
+        model=MODEL,
+        **BATCH,
     )
 
     assert chosen.setup.runner == "workflow"
@@ -55,6 +65,8 @@ def test_a_cleared_setup_is_chosen_with_its_scores_bar_batch_and_tolerance() -> 
     assert chosen.bar_id == "bar/v1"
     assert chosen.batch_id == "sweep-1"
     assert chosen.cost_tolerance == 0.1
+    assert chosen.eval_set == EVAL_SET
+    assert chosen.feed_fingerprint == "f" * 64
     assert (chosen.scores.runs, chosen.scores.passed) == (18, 17)
     assert chosen.scores.pass_rate == pytest.approx(17 / 18)
     assert round(chosen.scores.cost_per_completed, 5) == Decimal("0.00106")
@@ -62,7 +74,13 @@ def test_a_cleared_setup_is_chosen_with_its_scores_bar_batch_and_tolerance() -> 
 
 def test_the_agent_keeps_the_batch_prompt() -> None:
     chosen = choose(
-        results(), "agent/default/8", BAR, batch_id="sweep-1", prompt_id="shopper/v2", model=MODEL
+        results(),
+        "agent/default/8",
+        BAR,
+        batch_id="sweep-1",
+        prompt_id="shopper/v2",
+        model=MODEL,
+        **BATCH,
     )
 
     assert chosen.setup.prompt_id == "shopper/v2"
@@ -71,12 +89,16 @@ def test_the_agent_keeps_the_batch_prompt() -> None:
 
 def test_an_eliminated_setup_is_refused() -> None:
     with pytest.raises(ChoiceError, match=r"agent/low/4 didn't clear the bar: eliminated"):
-        choose(results(), "agent/low/4", BAR, batch_id="sweep-1", prompt_id="p", model=MODEL)
+        choose(
+            results(), "agent/low/4", BAR, batch_id="sweep-1", prompt_id="p", model=MODEL, **BATCH
+        )
 
 
 def test_a_setup_not_in_the_batch_is_refused_naming_the_batch_setups() -> None:
     with pytest.raises(ChoiceError) as error:
-        choose(results(), "agent/high/8", BAR, batch_id="sweep-1", prompt_id="p", model=MODEL)
+        choose(
+            results(), "agent/high/8", BAR, batch_id="sweep-1", prompt_id="p", model=MODEL, **BATCH
+        )
 
     assert "agent/high/8 is not in batch sweep-1" in str(error.value)
     assert "workflow/low/3" in str(error.value)
@@ -84,7 +106,9 @@ def test_a_setup_not_in_the_batch_is_refused_naming_the_batch_setups() -> None:
 
 def test_with_no_bar_nothing_can_be_chosen() -> None:
     with pytest.raises(ChoiceError, match="no bar is set"):
-        choose(results(None), "workflow/low/3", None, batch_id="b", prompt_id="p", model=MODEL)
+        choose(
+            results(None), "workflow/low/3", None, batch_id="b", prompt_id="p", model=MODEL, **BATCH
+        )
 
 
 def test_a_tolerance_below_0_is_refused() -> None:
@@ -97,12 +121,19 @@ def test_a_tolerance_below_0_is_refused() -> None:
             prompt_id="p",
             model=MODEL,
             cost_tolerance=-0.1,
+            **BATCH,
         )
 
 
 def test_the_file_round_trips_and_keeps_the_cost_exact(tmp_path: Path) -> None:
     chosen = choose(
-        results(), "workflow/low/3", BAR, batch_id="sweep-1", prompt_id="shopper/v2", model=MODEL
+        results(),
+        "workflow/low/3",
+        BAR,
+        batch_id="sweep-1",
+        prompt_id="shopper/v2",
+        model=MODEL,
+        **BATCH,
     )
     path = tmp_path / "data" / "chosen_setup.json"
 

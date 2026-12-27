@@ -46,6 +46,17 @@ class ChosenSetupSpec(BaseModel):
         return Setup.of(self.runner, self.effort, self.max_steps).id
 
 
+class ChosenEvalSet(BaseModel):
+    """The runs the setup was measured on: personas (None for a run with no persona) × missions ×
+    repeats. Kept in the file, since CI has no run store to read the batch's plan from."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    personas: tuple[str | None, ...]
+    missions: tuple[str, ...]
+    repeats: int = Field(ge=1)
+
+
 class ChosenScores(BaseModel):
     """The scores the setup had in the batch it was chosen from. Latencies are in seconds."""
 
@@ -65,12 +76,15 @@ class ChosenScores(BaseModel):
 
 class ChosenSetup(BaseModel):
     """The chosen setup file: the setup, its scores, the bar it cleared, the batch it came from
-    and how far the cost per completed mission may rise."""
+    with its eval set and clean feed's fingerprint, and how far the cost per completed mission
+    may rise."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     setup: ChosenSetupSpec
     scores: ChosenScores
+    eval_set: ChosenEvalSet
+    feed_fingerprint: str
     bar_id: str
     batch_id: str
     cost_tolerance: float = Field(ge=0)
@@ -90,12 +104,15 @@ def choose(
     batch_id: str,
     prompt_id: str,
     model: str,
+    eval_set: ChosenEvalSet,
+    feed_fingerprint: str,
     cost_tolerance: float = DEFAULT_COST_TOLERANCE,
     today: date | None = None,
 ) -> ChosenSetup:
     """The chosen setup for `setup_id` in a batch's `results`. `prompt_id` is the agent's prompt;
-    a workflow setup runs the workflow's own. Raises `ChoiceError` for a setup that is not in the
-    batch or didn't clear the bar, and when no bar is set."""
+    a workflow setup runs the workflow's own. `eval_set` and `feed_fingerprint` are the batch's.
+    Raises `ChoiceError` for a setup that is not in the batch or didn't clear the bar, and when no
+    bar is set."""
     if cost_tolerance < 0:
         raise ChoiceError(f"The cost tolerance must be at least 0, got {cost_tolerance:g}.")
     result = next((r for r in results if r.setup.id == setup_id), None)
@@ -132,6 +149,8 @@ def choose(
             median_latency_seconds=scores.median_latency_seconds,
             p95_latency_seconds=scores.p95_latency_seconds,
         ),
+        eval_set=eval_set,
+        feed_fingerprint=feed_fingerprint,
         bar_id=bar.id,
         batch_id=batch_id,
         cost_tolerance=cost_tolerance,

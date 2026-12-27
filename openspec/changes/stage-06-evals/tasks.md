@@ -130,7 +130,7 @@ chat model, sleeps for real, or opens a network connection.
   and the cost of its tokens at today's prices; an unrecorded call raises `Unrecorded` and ends the
   run `error`; the bound model is never invoked; no limiter wait or retry happens; no API key is read.
   Implement replay in the gateway. Verify: the tests pass, and every gateway test passes.
-- [ ] 7.3 First failing tests: `feedgap evals record` with a filled test cache writes the recordings
+- [x] 7.3 First failing tests: `feedgap evals record` with a filled test cache writes the recordings
   and prints the count, with no live call; a call missing from the cache stops it, naming the run
   and call, and leaves the old file unchanged; `--allow-live` is accepted only with a confirmation
   line naming the model and caps. Implement the command. Verify: the tests pass.

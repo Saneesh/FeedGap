@@ -46,7 +46,7 @@ chat model, sleeps for real, or opens a network connection.
 - [x] 2.3 First failing tests: the same messages at effort `low` and `high` give different cache keys;
   no effort is hashed as `null`, so its key differs from any set effort. Add the effort to the call settings the gateway hashes. Verify: the tests pass, and every
   gateway test passes.
-- [ ] 2.4 First failing tests, with the scripted model and Typer's test runner: `feedgap shop MISSION
+- [x] 2.4 First failing tests, with the scripted model and Typer's test runner: `feedgap shop MISSION
   --effort low` builds its model with effort `low`, shows it in the header, and records effort `low`
   and max steps 8; a workflow run with effort `low` sends it on both calls and records max steps 3;
   the run span carries both. Implement the option, the record fields and the span attributes.

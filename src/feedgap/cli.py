@@ -1,6 +1,7 @@
 """FeedGap's command line."""
 
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -8,7 +9,7 @@ import typer
 
 from feedgap.config.errors import ConfigError
 from feedgap.config.roles import Role
-from feedgap.config.settings import Settings, load_settings
+from feedgap.config.settings import Settings, load_settings, parse_reasoning_effort
 from feedgap.feed.identity import feed_fingerprint
 from feedgap.feed.jsonl import FeedError, import_feed
 from feedgap.gateway.build import build_gateway
@@ -203,6 +204,13 @@ def shop(
         str,
         typer.Option(help="agent (the model chooses each step) or workflow (fixed steps)."),
     ] = "agent",
+    effort: Annotated[
+        str | None,
+        typer.Option(
+            help="Reasoning effort: low, medium or high (default: FEEDGAP_REASONING_EFFORT, or "
+            "none, leaving the provider's default)."
+        ),
+    ] = None,
 ) -> None:
     """Run one AI shopper on a mission. Calls the configured persona model (one call per step)."""
     # Everything that can be wrong is checked first, so a bad mission, feed or setting never costs
@@ -221,6 +229,11 @@ def shop(
         # Refuses a feed with several merchants, before any model call.
         view = FeedView.of(products, packs)
         settings = load_settings()
+        if effort is not None:
+            # `replace` returns a copy with one field changed: the option wins over the setting.
+            settings = replace(
+                settings, reasoning_effort=parse_reasoning_effort(effort, "--effort")
+            )
         telemetry_settings = load_telemetry_settings()
         gateway_settings = load_gateway_settings()
         default_prompt = WORKFLOW_PROMPT_ID if runner == "workflow" else SHOPPER_PROMPT_ID
@@ -247,7 +260,17 @@ def shop(
     )
     # A workflow run's steps are fixed, so `--max-steps` doesn't apply to it.
     steps = WORKFLOW_MAX_CALLS if runner == "workflow" else max_steps
-    header = run_header(mission, model_ref, prompt.id, steps, search, persona_id, budget, runner)
+    header = run_header(
+        mission,
+        model_ref,
+        prompt.id,
+        steps,
+        search,
+        persona_id,
+        budget,
+        runner,
+        settings.reasoning_effort,
+    )
     typer.echo("\n".join(header))
     tracing = setup_tracing(telemetry_settings)
     try:
@@ -266,6 +289,7 @@ def shop(
                     reranker=reranker,
                     persona=persona,
                     gateway=gateway,
+                    reasoning_effort=settings.reasoning_effort,
                 )
             else:
                 record = run_shopper(
@@ -281,6 +305,7 @@ def shop(
                     reranker=reranker,
                     persona=persona,
                     gateway=gateway,
+                    reasoning_effort=settings.reasoning_effort,
                 )
     finally:
         # Send the spans still queued, waiting at most a few seconds, even if the run raised.

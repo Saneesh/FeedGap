@@ -30,6 +30,7 @@ def run_header(
     persona_id: str | None = None,
     budget: str = "none",
     runner: str = "agent",
+    reasoning_effort: str | None = None,
 ) -> list[str]:
     """What is about to run, printed before the first model call."""
     return [
@@ -39,6 +40,7 @@ def run_header(
         f"Prompt:   {prompt_id}",
         f"Persona:  {persona_id or 'none'}",
         f"Runner:   {runner}",
+        f"Effort:   {reasoning_effort or 'provider default'}",
         f"Steps:    at most {max_steps}",
         f"Search:   {search}",
         f"Budget:   {budget}",

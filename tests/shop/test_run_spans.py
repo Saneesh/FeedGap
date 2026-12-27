@@ -101,6 +101,8 @@ def test_run_span_has_run_mission_prompt_outcome_request_and_pick(
         "outcome": "picked",
         "runner": "agent",
         "merchant_id": "demo",
+        # Stage 6: the run's step limit. No effort was set, so `reasoning_effort` is left out.
+        "max_steps": 8,
     }
     assert attributes["input.value"] == MISSION.request
     assert json.loads(str(attributes["output.value"]))["product_id"] == "DW-001"

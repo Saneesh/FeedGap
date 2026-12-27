@@ -212,11 +212,12 @@ def run_workflow(
     batch_id: str | None = None,
     repeat: int | None = None,
     raise_on: tuple[type[Exception], ...] = (),
+    reasoning_effort: str | None = None,
 ) -> RunRecord:
     """Run the workflow shopper on `mission` and return the record of the run.
 
     The arguments mean what they mean for `run_shopper`, which has the same signature apart from
-    the step limit: the workflow's steps are fixed.
+    the step limit: the workflow's steps are fixed, so its record holds `WORKFLOW_MAX_CALLS`.
     """
     run_id = str(uuid.uuid4())
     started_at = clock()
@@ -231,6 +232,8 @@ def run_workflow(
         batch_id=batch_id,
         repeat=repeat,
         merchant_id=view.merchant_id,
+        reasoning_effort=reasoning_effort,
+        max_steps=WORKFLOW_MAX_CALLS,
     )
     reporter = telemetry or NoTelemetry()
     with reporter.run(run_id, mission, prompt, model_ref, context) as run_telemetry:
@@ -280,6 +283,8 @@ def run_workflow(
             repeat=context.repeat,
             merchant_id=context.merchant_id,
             feed_fingerprint=view.fingerprint,
+            reasoning_effort=context.reasoning_effort,
+            max_steps=context.max_steps,
         )
         run_telemetry.finished(record)
     return record
@@ -610,4 +615,5 @@ def _call_context(
         tools_fingerprint=tools_fingerprint((bound,)),
         tools_chars=tools_chars((bound,)),
         run=run,
+        reasoning_effort=run.reasoning_effort,
     )

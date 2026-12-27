@@ -118,6 +118,8 @@ class RunRecord:
     `workflow`; the persona fields are None without a persona; `batch_id` and `repeat` are None
     outside a swarm batch. `merchant_id` and `feed_fingerprint` identify the feed searched;
     `feed_fingerprint` is None only for runs stored before stage 5, which didn't record it.
+    `reasoning_effort` is None when the run sent none; `max_steps` is its step limit, None only for
+    runs stored before stage 6.
     """
 
     run_id: str
@@ -142,6 +144,8 @@ class RunRecord:
     repeat: int | None
     merchant_id: str
     feed_fingerprint: str | None
+    reasoning_effort: str | None = None
+    max_steps: int | None = None
 
 
 def utc_now() -> datetime:
@@ -169,6 +173,7 @@ def run_shopper(
     batch_id: str | None = None,
     repeat: int | None = None,
     raise_on: tuple[type[Exception], ...] = (),
+    reasoning_effort: str | None = None,
 ) -> RunRecord:
     """Run one shopper on `mission` and return the record of the run.
 
@@ -183,7 +188,9 @@ def run_shopper(
     a plain one that adds nothing. A swarm run passes its `batch_id` and `repeat` number; the
     repeat is part of the cache key, so each repeat makes its own calls. A model-call error of a
     type in `raise_on` is raised instead of ending the run `error`: the swarm stops on a daily rate
-    limit and runs the cell again later. (The `*` in the signature makes every parameter after it
+    limit and runs the cell again later. `reasoning_effort` is the effort `model` was built with
+    (None: none): it goes into each call's cache key and onto the record, so it must match the
+    client. (The `*` in the signature makes every parameter after it
     keyword-only.)
     """
     # A random UUID: unique without any coordination, so records from many runs never collide.
@@ -209,6 +216,8 @@ def run_shopper(
         batch_id=batch_id,
         repeat=repeat,
         merchant_id=view.merchant_id,
+        reasoning_effort=reasoning_effort,
+        max_steps=max_steps,
     )
 
     call_context = CallContext(
@@ -217,6 +226,7 @@ def run_shopper(
         tools_fingerprint=tools_fingerprint(tool_list),
         tools_chars=tools_chars(tool_list),
         run=context,
+        reasoning_effort=reasoning_effort,
     )
     model_gateway = gateway or Gateway()
     reporter = telemetry or NoTelemetry()
@@ -290,6 +300,8 @@ def run_shopper(
             repeat=context.repeat,
             merchant_id=context.merchant_id,
             feed_fingerprint=view.fingerprint,
+            reasoning_effort=context.reasoning_effort,
+            max_steps=context.max_steps,
         )
         run_telemetry.finished(record)
     return record

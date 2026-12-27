@@ -381,6 +381,7 @@ def _cell_runner(
                 batch_id=batch_id,
                 repeat=cell.repeat,
                 raise_on=(RateLimited,),
+                reasoning_effort=setup.settings.reasoning_effort,
             )
         return run_shopper(
             model,
@@ -399,6 +400,8 @@ def _cell_runner(
             repeat=cell.repeat,
             # A daily limit stops the batch instead of ending this run `error`.
             raise_on=(RateLimited,),
+            # The effort the client was built with, so the cache key and record match it.
+            reasoning_effort=setup.settings.reasoning_effort,
         )
 
     return run_cell

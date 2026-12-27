@@ -76,7 +76,7 @@ chat model, sleeps for real, or opens a network connection.
   passes give cost "none"; a cached run counts at its original cost; scores are also given per
   persona; median calls and the median and p95 latency are computed. Implement `evals/scores.py`.
   Verify: the tests pass, with the interval checked against a hand-worked value.
-- [ ] 4.3 First failing tests: a bar file with ID `bar/v1`, a minimum of 0.9 and a reason loads; 17 of
+- [x] 4.3 First failing tests: a bar file with ID `bar/v1`, a minimum of 0.9 and a reason loads; 17 of
   18 clears it and 16 of 18 doesn't; a file with no ID and a minimum of 1.5 fails naming both; a
   missing file is reported as "no bar set". Implement `evals/bar.py`, with no shipped bar file yet.
   Verify: the tests pass.

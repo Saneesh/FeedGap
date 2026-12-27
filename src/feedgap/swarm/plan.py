@@ -5,7 +5,8 @@ the run store, so `feedgap swarm resume` can work out which cells still have no 
 """
 
 import itertools
-from collections.abc import Collection, Mapping, Sequence
+import math
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -247,3 +248,47 @@ def dry_run_estimate(
         return Estimate(total=run_cap * cells, from_stored_runs=0)
     mean = sum(stored_costs, Decimal(0)) / len(stored_costs)
     return Estimate(total=mean * cells, from_stored_runs=len(stored_costs))
+
+
+# A setup's calls are keyed by runner and step limit: the effort barely changes how many calls a
+# run makes, and keying by it too would leave most setups unmeasured.
+CallsKey = tuple[str, int]
+
+
+@dataclass(frozen=True)
+class RequestEstimate:
+    """How many model requests a batch may make. `measured_cells` is how many cells the store's mean
+    calls estimated; the rest count their step limit, the most they could make."""
+
+    requests: int
+    measured_cells: int
+    cells: int
+
+
+def mean_calls(samples: Iterable[tuple[str, int | None, int]]) -> dict[CallsKey, float]:
+    """The mean calls per run for each runner and step limit, from `(runner, max steps, calls)` of
+    stored runs. A run saved before stage 6 recorded no step limit: it ran with the default."""
+    totals: dict[CallsKey, list[int]] = {}
+    for runner, max_steps, calls in samples:
+        steps = WORKFLOW_MAX_CALLS if runner == "workflow" else (max_steps or DEFAULT_MAX_STEPS)
+        totals.setdefault((runner, steps), []).append(calls)
+    return {key: sum(calls) / len(calls) for key, calls in totals.items()}
+
+
+def request_estimate(cells: Sequence[Cell], means: Mapping[CallsKey, float]) -> RequestEstimate:
+    """Each cell's measured mean calls, or its step limit when its setup has no stored runs. A part
+    request counts as a whole one, so the estimate never comes out low by rounding."""
+    measured = [means[key] for key in ((c.runner, c.max_steps) for c in cells) if key in means]
+    unmeasured = sum(c.max_steps for c in cells if (c.runner, c.max_steps) not in means)
+    # Means are floats, whose sums can land a hair above a whole number (14.000000000000002):
+    # rounding first keeps that hair from adding a request.
+    return RequestEstimate(
+        requests=math.ceil(round(sum(measured) + unmeasured, 6)),
+        measured_cells=len(measured),
+        cells=len(cells),
+    )
+
+
+def days_needed(requests: int, requests_a_day: int) -> int:
+    """The days `requests` need at `requests_a_day`; a part day counts as a whole one."""
+    return max(1, math.ceil(requests / requests_a_day))

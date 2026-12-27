@@ -10,7 +10,14 @@ from feedgap.runs.store import BatchStatus
 from feedgap.runs.summary import cache_share_text, summarise
 from feedgap.shop.agent import Outcome, RunRecord
 from feedgap.shop.workflow import WORKFLOW_MAX_CALLS, WORKFLOW_PROMPT_ID
-from feedgap.swarm.plan import Estimate, FeedMissions, Plan, categories_text
+from feedgap.swarm.plan import (
+    Estimate,
+    FeedMissions,
+    Plan,
+    RequestEstimate,
+    categories_text,
+    days_needed,
+)
 
 
 def skipped_line(feed_missions: FeedMissions) -> str | None:
@@ -28,8 +35,11 @@ def dry_run_lines(
     settings: GatewaySettings,
     max_steps: int,
     skipped: str | None = None,
+    *,
+    requests: RequestEstimate,
 ) -> list[str]:
-    """The plan, the most calls it could make, its estimated cost, the caps and the rate limits.
+    """The plan, the most calls it could make, its estimated requests and days, its estimated cost,
+    the caps and the rate limits.
 
     `skipped`, from `skipped_line`, follows the missions.
     """
@@ -44,6 +54,7 @@ def dry_run_lines(
         f"Model:       {plan.model}",
         f"Prompt:      {_prompts_text(plan)}",
         f"Most calls:  {_most_calls_text(plan, max_steps)}",
+        f"Requests:    {_requests_text(requests, settings.rate_rpd)}",
         f"Estimate:    {_estimate_text(estimate, settings.run_budget)}",
         f"Run cap:     {_dollars(settings.run_budget)}",
         f"Batch cap:   {_dollars(settings.batch_budget)}",
@@ -75,6 +86,21 @@ def _most_calls_text(plan: Plan, max_steps: int) -> str:
     ]
     total = agent * max_steps + workflow * WORKFLOW_MAX_CALLS
     return f"{total} ({' + '.join(parts)})"
+
+
+def _requests_text(requests: RequestEstimate, requests_a_day: int) -> str:
+    """The requests, what they were estimated from, and the days they need at the daily limit."""
+    if requests.measured_cells == 0:
+        basis = "step limits"
+    elif requests.measured_cells == requests.cells:
+        basis = "stored runs' mean calls"
+    else:
+        basis = (
+            f"stored runs' mean calls for {requests.measured_cells} of "
+            f"{_count(requests.cells, 'cell')}, step limits for the rest"
+        )
+    days = _count(days_needed(requests.requests, requests_a_day), "day")
+    return f"{requests.requests} ({basis}), about {days} at {requests_a_day} requests a day"
 
 
 def _shape(plan: Plan) -> str:

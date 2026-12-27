@@ -88,7 +88,7 @@ chat model, sleeps for real, or opens a network connection.
   effort and max steps, and its label shows them; a stage 5 plan mapping with no efforts or max steps
   reads as `default` and 8, and its cells are unchanged. Extend `Plan` and `Cell`. Verify: the tests
   pass, and every swarm test passes.
-- [ ] 5.2 First failing tests: the dry run estimates requests from the store's average calls per run
+- [x] 5.2 First failing tests: the dry run estimates requests from the store's average calls per run
   for each runner and max steps, falling back to the step limit; 540 requests at 100 a day print
   "about 6 days at 100 requests a day"; the dry run makes no model call. Implement the estimate.
   Verify: the tests pass, and `feedgap swarm --dry-run` shows the days.

@@ -155,3 +155,15 @@ def test_a_named_mission_of_a_category_the_feed_lacks_fails(
     assert result.exit_code != 0
     assert "narrow-fridge-freezer" in result.output
     assert "refrigerator" in result.output
+
+
+def test_the_dry_run_shows_requests_and_days_from_the_step_limits(
+    monkeypatch: pytest.MonkeyPatch, full_feed: Path
+) -> None:
+    refuse_model(monkeypatch)
+    monkeypatch.setenv("FEEDGAP_RATE_RPD", "100")
+
+    out = dry_run(full_feed, "--runner", "both")
+
+    # 18 agent cells at 8 steps and 18 workflow cells at 3 calls; no stored runs yet.
+    assert "Requests:    198 (step limits), about 2 days at 100 requests a day" in out

@@ -68,6 +68,8 @@ from feedgap.swarm.plan import (
     choose_runners,
     dry_run_estimate,
     follow_feed,
+    mean_calls,
+    request_estimate,
 )
 from feedgap.swarm.report import batch_summary_lines, dry_run_lines, skipped_line
 from feedgap.swarm.runner import BatchResult, RunCell, run_batch
@@ -180,13 +182,18 @@ def swarm(
         stored = _stored_costs(store, setup.plan.model)
         run_cap = setup.gateway_settings.run_budget if setup.price else None
         estimate = dry_run_estimate(len(setup.plan.cells()), stored_costs=stored, run_cap=run_cap)
-        typer.echo(
-            "\n".join(
-                dry_run_lines(
-                    setup.plan, estimate, setup.gateway_settings, max_steps, setup.skipped
-                )
-            )
+        requests = request_estimate(
+            setup.plan.cells(), mean_calls(_stored_calls(store, setup.plan.model))
         )
+        lines = dry_run_lines(
+            setup.plan,
+            estimate,
+            setup.gateway_settings,
+            max_steps,
+            setup.skipped,
+            requests=requests,
+        )
+        typer.echo("\n".join(lines))
         return
     _check_runnable(setup, allow_unpriced=allow_unpriced)
     batch = BatchRecord(
@@ -531,6 +538,15 @@ def _stored_costs(store: Path, model: str) -> list[Decimal]:
     records = _open_store(store).select(RunFilter(provider=provider, model=model_id))
     costs = (total_cost(step.cost for step in record.steps) for record in records)
     return [cost for cost in costs if cost is not None]
+
+
+def _stored_calls(store: Path, model: str) -> list[tuple[str, int | None, int]]:
+    """`(runner, max steps, calls)` of each stored run on `model` (`provider:model ID`)."""
+    if not store.exists():
+        return []
+    provider, _, model_id = model.partition(":")
+    records = _open_store(store).select(RunFilter(provider=provider, model=model_id))
+    return [(record.runner, record.max_steps, len(record.steps)) for record in records]
 
 
 def _open_store(path: Path) -> RunStore:

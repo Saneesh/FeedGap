@@ -115,7 +115,7 @@ chat model, sleeps for real, or opens a network connection.
   difference from it, and recommends the cheapest setup that clears the bar; with none clearing, it
   names the best pass rate and recommends nothing; with no bar, it says so. Implement
   `evals/report.py` and the command. Verify: the tests pass, with no model created.
-- [ ] 6.2 First failing tests: `feedgap evals choose --batch ID --setup workflow/low/3` writes the chosen
+- [x] 6.2 First failing tests: `feedgap evals choose --batch ID --setup workflow/low/3` writes the chosen
   setup file with the setup, scores, bar ID, batch and a 10% tolerance; an eliminated setup or one not
   in the batch is refused and nothing is written. Implement `evals/chosen.py` and the command.
   Verify: the tests pass.

@@ -110,8 +110,12 @@ def write_bar(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, minimum: float = 
 
 @pytest.fixture
 def batch(monkeypatch: pytest.MonkeyPatch, feed: Path, tmp_path: Path) -> list[str]:
+    return prepared_batch(monkeypatch, feed, tmp_path)
+
+
+def prepared_batch(monkeypatch: pytest.MonkeyPatch, feed: Path, tmp_path: Path) -> list[str]:
     """A stored sweep batch of 4 setups with its runs, a 0.9 bar and an answer key; returns the
-    options naming the batch, feed and answer key."""
+    options naming the batch, feed and answer key. `feedgap evals choose`'s tests use it too."""
     refuse_model(monkeypatch)
     plan = Plan(
         personas=PERSONAS,

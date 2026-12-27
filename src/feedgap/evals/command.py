@@ -5,6 +5,7 @@ limit. Its cells run setup by setup, cheapest-estimated first, and a setup whose
 put the bar out of reach is eliminated. A stopped sweep is finished with `feedgap swarm resume`.
 
 `feedgap evals report` scores a batch's setups and recommends the cheapest that clears the bar.
+`feedgap evals choose` records the human's choice in the chosen setup file, which CI checks.
 """
 
 from collections.abc import Mapping, Set
@@ -16,6 +17,13 @@ import typer
 
 from feedgap.config.settings import REASONING_EFFORTS
 from feedgap.evals.bar import BarError, QualityBar, bar_path, load_bar
+from feedgap.evals.chosen import (
+    DEFAULT_COST_TOLERANCE,
+    ChoiceError,
+    choose,
+    chosen_path,
+    write_chosen,
+)
 from feedgap.evals.report import SetupResult, report_lines, setup_results
 from feedgap.evals.scores import run_score
 from feedgap.evals.setups import (
@@ -166,6 +174,43 @@ def report(
     if measured.left_out:
         lines.insert(1, f"Left out: {measured.left_out}")
     typer.echo("\n".join(lines))
+
+
+@evals_app.command("choose")
+def choose_command(
+    batch_id: BatchOption,
+    setup_id: Annotated[
+        str, typer.Option("--setup", help="The setup to choose, such as workflow/low/3.")
+    ],
+    feed: FeedOption = DEFAULT_CLEAN_OUT / "feed.jsonl",
+    answer_key: AnswerKeyOption = DEFAULT_CLEAN_OUT / "answer_key.json",
+    store: StoreOption = DEFAULT_STORE_PATH,
+    tolerance: Annotated[
+        float,
+        typer.Option(
+            min=0,
+            help="How far the cost per completed mission may rise before CI fails, 0.1 = 10%.",
+        ),
+    ] = DEFAULT_COST_TOLERANCE,
+) -> None:
+    """Record a setup that cleared the bar as the chosen one, for CI's gate. Commit the file."""
+    measured = _measure(batch_id, feed, answer_key, store)
+    try:
+        chosen = choose(
+            measured.results,
+            setup_id.strip().lower(),
+            measured.bar,
+            batch_id=batch_id,
+            prompt_id=measured.plan.prompt_id,
+            model=measured.plan.model,
+            cost_tolerance=tolerance,
+        )
+    except ChoiceError as error:
+        _fail(str(error))
+    path = chosen_path()
+    write_chosen(path, chosen)
+    typer.echo(f"Chose {chosen.setup.id} from batch {batch_id}, against {chosen.bar_id}.")
+    typer.echo(f"Wrote {path}. Commit it: CI's gate checks the shopper against it.")
 
 
 @dataclass(frozen=True)

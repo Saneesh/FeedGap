@@ -25,7 +25,7 @@ runner labels (task 3.3).
   from a conflict. A product with no gaps has no job, an `invalid_unit` gap makes a job, and the
   order is product ID, then pack field order. Implement `src/feedgap/fix/jobs.py` on top of
   `scan_feed_gaps`. Verify: the tests pass.
-- [ ] 1.2 First failing tests: a quote is found in its source after lowercasing and collapsing
+- [x] 1.2 First failing tests: a quote is found in its source after lowercasing and collapsing
   whitespace (`w600 ×  d650mm` matches `W600 × D650mm`); a quote that isn't there fails, naming the
   source; a bullets quote must sit within one bullet; an unknown source fails. Implement the quote
   rule in `src/feedgap/fix/evidence.py`. Verify: the tests pass.

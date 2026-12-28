@@ -74,7 +74,7 @@ runner labels (task 3.3).
 - [x] 3.2 First failing tests: a call that raises ends the job `error`, naming the error; a run
   budget that would be passed ends it `error` naming `FEEDGAP_RUN_BUDGET`, before the call. Implement
   the error paths. Verify: the tests pass.
-- [ ] 3.3 First failing tests: a job's calls share one run ID with runners `fixer` and `critic` and
+- [x] 3.3 First failing tests: a job's calls share one run ID with runners `fixer` and `critic` and
   the feed's merchant; the Fixer uses the `fixer` role's model and the Critic the `critic` role's;
   neither client sends a reasoning effort when `FEEDGAP_REASONING_EFFORT=high` is set. Implement
   it, widening the runner label where it is checked or documented. Update the model-gateway spec

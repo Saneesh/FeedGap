@@ -10,7 +10,8 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class RunContext:
-    """`runner` is `agent` or `workflow`. `persona_id` is None without a persona; `batch_id` and
+    """`runner` is `agent` or `workflow` for a shopper, and `fixer` or `critic` for a fix job's
+    calls (stage 7). `persona_id` is None without a persona; `batch_id` and
     `repeat` are None outside a swarm batch. `reasoning_effort` is None when the run sends none
     (the provider's default); `max_steps` is the most model calls the run may make. Stage 6's evals
     compare setups by these two."""

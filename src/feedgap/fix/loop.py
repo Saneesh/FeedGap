@@ -38,8 +38,11 @@ from pydantic import BaseModel
 
 from feedgap.catalog.product import Product
 from feedgap.config.model_ref import ModelRef
+from feedgap.config.roles import Role
+from feedgap.config.settings import Settings
 from feedgap.fix.claim import Answer, Claim, NotFound
 from feedgap.fix.critic import (
+    CRITIC_PROMPT_ID,
     SUBMIT_VERDICT,
     SubmitVerdict,
     Verdict,
@@ -48,6 +51,7 @@ from feedgap.fix.critic import (
 )
 from feedgap.fix.evidence import CheckResult, check_claim
 from feedgap.fix.fixer import (
+    FIXER_PROMPT_ID,
     SUBMIT_ANSWER,
     SubmitAnswer,
     Unreadable,
@@ -60,10 +64,11 @@ from feedgap.gateway.budget import BudgetReached
 from feedgap.gateway.context import CallContext
 from feedgap.gateway.gateway import ChatCall, Gateway
 from feedgap.gateway.retry import RateLimited
+from feedgap.models.clients import chat_model_for
 from feedgap.packs.pack import CategoryPack
 from feedgap.packs.units import plain
 from feedgap.pricing.prices import PriceFile
-from feedgap.prompts.loader import Prompt
+from feedgap.prompts.loader import Prompt, load_prompt
 from feedgap.shop.agent import utc_now
 from feedgap.shop.run_context import RunContext
 from feedgap.telemetry.fingerprints import tools_chars, tools_fingerprint
@@ -132,6 +137,30 @@ class JobResult:
     claim: Claim | None
     rounds: tuple[Round, ...]
     error: str | None = None
+
+
+def role_models(
+    settings: Settings,
+    chat_model: Callable[[Role, Settings], BaseChatModel] = chat_model_for,
+) -> tuple[RoleModel, RoleModel]:
+    """The Fixer and the Critic, each with its role's model and prompt.
+
+    Both clients are built with no reasoning effort, whatever `FEEDGAP_REASONING_EFFORT` says:
+    that setting is the shopper's, chosen by stage 6's sweep (design.md, decision 10).
+    """
+    without_effort = replace(settings, reasoning_effort=None)
+    return (
+        RoleModel(
+            model=chat_model(Role.FIXER, without_effort),
+            ref=settings.models[Role.FIXER],
+            prompt=load_prompt(FIXER_PROMPT_ID),
+        ),
+        RoleModel(
+            model=chat_model(Role.CRITIC, without_effort),
+            ref=settings.models[Role.CRITIC],
+            prompt=load_prompt(CRITIC_PROMPT_ID),
+        ),
+    )
 
 
 def run_fix_job(

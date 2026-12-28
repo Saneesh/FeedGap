@@ -1040,3 +1040,132 @@ One entry per real decision: what was chosen, what else was considered, and why.
 - **Considered:** an eval platform (Braintrust, LangSmith datasets, promptfoo).
 - **Why:** each is a service or dependency for one user, and the gate must run in CI with no key.
   The mapping says what each piece would become.
+
+## Stage 7: Fixer and Critic
+
+### Fix jobs come from the gap scan (draft)
+
+- **Chosen:** each `missing`, `invalid_unit` or `implausible` gap from the stage 1 scan is one job,
+  (product, field), in product then pack field order. Conflicts aren't jobs.
+- **Considered:** only the fields that stage 5's loss classifier blamed in a Run A batch; every
+  required field of every product.
+- **Why:** the scan is code-only, instant and exact, and spends none of the free tier's quota. A
+  loss-driven list needs a live swarm batch first, and fixes only what that batch happened to hit
+  (stage 12 links losses to fixes). Every field would mostly re-confirm values already there. In a
+  conflict both values are in the listing, so only the merchant knows which is right.
+
+### One forced tool call per Fixer step (draft)
+
+- **Chosen:** the Fixer binds one tool, `submit_answer`, with `tool_choice` set to it. Its
+  arguments are a pydantic model: `found`, then `value`, `unit`, `source` and `quote`, or a
+  `reason`. Arguments that don't validate fail the evidence check with pydantic's message, so round
+  2 can correct them.
+- **Considered:** the provider's JSON-schema response format; an agent with tools to read fields;
+  free text parsed by a regular expression.
+- **Why:** it reuses the path the workflow already proved: cache keys, replay, token counts and
+  tool calls through `langchain-core`. A JSON response format avoids `tool_use_failed`, but needs a
+  new client path and new replay handling. One message holds the whole listing, so an agent only
+  adds calls. A regular expression over free text is fragile.
+
+### The evidence check is code, and runs before the Critic (draft)
+
+- **Chosen:** four rules, all reported: the quote is in its source (case and whitespace ignored,
+  within one bullet point); the number is a whole number token in the quote, compared as a
+  `Decimal`; the unit is of the field's kind and the value is in the field's range; and the
+  text-value parser doesn't label that number as a different field.
+- **Considered:** the Critic alone; fuzzy quote matching.
+- **Why:** each rule catches a known way a model invents evidence: quoting from memory, the right
+  sentence with the wrong number, or depth quoted as width. Code is free and deterministic, so a
+  claim that fails it never costs a Critic call. The Critic is itself a model. Fuzzy matching would
+  let a paraphrase count as evidence.
+
+### The Critic sees the claim, not the Fixer's reasoning (draft)
+
+- **Chosen:** a fresh conversation with `critic/v1`: the field, the claim and the product's title,
+  bullets and description. One tool, `submit_verdict(accept, reason)`. A verdict that can't be read
+  is a reject.
+- **Considered:** showing the Critic the Fixer's conversation; a different model by default.
+- **Why:** a judge that reads the argument tends to agree with it. Judging the claim against the
+  text alone makes it a second, independent reading. A second model needs another provider or key;
+  `FEEDGAP_MODEL_CRITIC` already allows one, and stage 9 compares them. When a verdict is unclear,
+  the safe failure is no proposal.
+
+### A LangGraph StateGraph with two rounds (draft)
+
+- **Chosen:** the nodes `fix`, `check` and `critique`, with conditional edges that route on the
+  last answer and the round number. A refused claim gets one more round, which is told every reason
+  it was refused, the check's or the Critic's. After that the job is `rejected`.
+- **Considered:** a plain Python loop; looping until the Critic accepts; a fresh conversation for
+  round 2.
+- **Why:** LangGraph is FeedGap's one orchestrator, the shopper workflow already uses it, and stage
+  11 needs its pause and resume for human approval. An unbounded loop has no cost ceiling, and a
+  model that can't find the value keeps guessing. One correction catches the common slip at most
+  doubling a job's cost. Keeping round 1 in the conversation lets the Fixer correct the exact claim
+  rather than start again.
+
+### The proposals file is the record (draft)
+
+- **Chosen:** `data/fixes/proposals.jsonl`, one line per finished job (`format_version: 1`),
+  appended and flushed after each. Each line holds the job, outcome, evidence, run and trace IDs,
+  and every round's calls with role, prompt, model, tokens, cost, latency and answer. Resume skips
+  the jobs already in it. `feedgap fix --report` slices it by role, prompt and gap kind.
+- **Considered:** new tables in the run store; one file per job.
+- **Why:** stage 11's approval screen needs exactly this: the change, its evidence and how it was
+  decided. New tables would mean run store format version 4 and a migration while the stage 6 sweep
+  is still writing to it. Stage 11 can import the file. One file per job is harder to read as a
+  whole.
+
+### Jobs one at a time, the batch cap checked before each job (draft)
+
+- **Chosen:** each job is one run for the gateway's per-run cap (`FEEDGAP_RUN_BUDGET`). A job
+  starts only when the spending so far plus one job's cap still fits under `FEEDGAP_BATCH_BUDGET`,
+  the swarm's rule. A daily rate limit stops the run with the command to finish it later.
+- **Considered:** the swarm scheduler with workers; checking the batch cap before each call.
+- **Why:** on the free tier the daily limit, not concurrency, decides how long a run takes, and one
+  at a time keeps the order deterministic. Checking before each call would leave a job half done
+  and `error`. The first spec said that; it was changed before task 4.3 was coded.
+
+### No reasoning effort for the Fixer and the Critic (draft)
+
+- **Chosen:** both clients are built for their roles (`fixer`, `critic`) with no reasoning effort,
+  whatever `FEEDGAP_REASONING_EFFORT` says.
+- **Considered:** reusing the shopper's setting; a new `FEEDGAP_FIXER_EFFORT` setting.
+- **Why:** the stage 6 sweep showed high effort with a forced tool failing with `tool_use_failed`.
+  The shopper's setting comes from the shopper's sweep, and coupling it to roles measured
+  separately would be a mistake. A new setting would have no measurement behind it; stage 9 adds
+  one per role if it helps.
+
+### Proposals counted against the answer key, with no bar (draft)
+
+- **Chosen:** `--answer-key` counts right, wrong, missed, right not found, unkeyed and not judged
+  (jobs that ended `error`), and lists each wrong proposal. A proposal is wrong if the value differs
+  after unit conversion, or if the answer key says the text doesn't state it.
+- **Considered:** no comparison until stage 9; a pass threshold now.
+- **Why:** it reuses stage 1's golden set and shows invented values now, on the 24 jobs whose value
+  isn't in the text. A threshold needs the rates and human labels that stage 9 adds. Counting
+  errors apart keeps a failed call from looking like a careful "not found".
+
+### A dry run that bounds calls, cost and days (draft)
+
+- **Chosen:** `--dry-run` lists the jobs and gives upper bounds: 4 calls a job, each at the output
+  cap, with round 2's input counted as twice round 1's, priced with the price file, plus the
+  free-tier days at `FEEDGAP_RATE_RPD`.
+- **Considered:** an average estimate; no estimate.
+- **Why:** the human approves a live run on the dry run's numbers, so they must be a ceiling, not a
+  guess. On the generated feed it shows 32 jobs, at most 128 requests and $0.0698, 2 days.
+
+### Production mapping for the Fixer and Critic (draft)
+
+- **Chosen:** a table in the stage doc:
+
+  | FeedGap now | Production stand-in |
+  |---|---|
+  | Gap scan to fix jobs | A data-quality rule engine that opens enrichment tasks |
+  | Fixer with a verbatim quote | Grounded extraction with citations |
+  | Evidence check | Deterministic validators on model output |
+  | Critic | An LLM judge, or a second annotator |
+  | Two rounds | Bounded self-correction |
+  | Proposals file | An enrichment queue awaiting review |
+  | Budget per job and per run | Per-task and per-tenant spend limits |
+- **Considered:** an extraction service or a labelling platform.
+- **Why:** each is a service for one user. The mapping says what each piece would become.

@@ -59,6 +59,7 @@ from feedgap.fix.jobs import FixJob
 from feedgap.gateway.budget import BudgetReached
 from feedgap.gateway.context import CallContext
 from feedgap.gateway.gateway import ChatCall, Gateway
+from feedgap.gateway.retry import RateLimited
 from feedgap.packs.pack import CategoryPack
 from feedgap.packs.units import plain
 from feedgap.pricing.prices import PriceFile
@@ -145,7 +146,11 @@ def run_fix_job(
     clock: Callable[[], datetime] = utc_now,
     timer: Callable[[], float] = time.perf_counter,
 ) -> JobResult:
-    """Run one job through at most two rounds, and return how it ended."""
+    """Run one job through at most two rounds, and return how it ended.
+
+    A failed call or the run's budget cap ends the job `error`. `RateLimited`, the provider's
+    daily limit, is raised to the caller, which stops the fix run.
+    """
     run_id = str(uuid.uuid4())
     answer_tool = _tool(SUBMIT_ANSWER, SubmitAnswer)
     verdict_tool = _tool(SUBMIT_VERDICT, SubmitVerdict)
@@ -349,6 +354,10 @@ class _Steps:
             result = self.gateway.call(caller.bound(), messages, caller.context, price)
         except BudgetReached as exc:
             raise _Failed(f"{exc} Raise FEEDGAP_RUN_BUDGET to allow more.") from exc
+        except RateLimited:
+            # A daily limit stops the whole fix run, not just this job: the job isn't written, so
+            # running the command again redoes it (fix-loop spec, "A daily limit stops the run").
+            raise
         except Exception as exc:
             raise _Failed(f"{type(exc).__name__}: {exc}") from exc
         record = CallRecord(

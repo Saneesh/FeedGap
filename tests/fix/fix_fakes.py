@@ -6,6 +6,8 @@ path.
 """
 
 from collections.abc import Sequence
+from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
@@ -19,6 +21,7 @@ from feedgap.fix.critic import CRITIC_PROMPT_ID
 from feedgap.fix.fixer import FIXER_PROMPT_ID
 from feedgap.fix.jobs import FixJob
 from feedgap.fix.loop import RoleModel
+from feedgap.pricing.prices import ModelPrice, PriceFile
 from feedgap.prompts.loader import load_prompt
 from feedgap.scan.gaps import GapKind
 
@@ -114,4 +117,15 @@ def roles(
         RoleModel(model=critic_model, ref=CRITIC_REF, prompt=load_prompt(CRITIC_PROMPT_ID)),
         fixer_model,
         critic_model,
+    )
+
+
+def prices(input_price: str = "0.075", output_price: str = "0.30") -> PriceFile:
+    """A price file pricing both fake models, in dollars per million tokens."""
+    price = ModelPrice(input=Decimal(input_price), output=Decimal(output_price))
+    return PriceFile(
+        version="test",
+        checked_on=date(2026, 12, 28),
+        source="test",
+        models={"groq:openai/gpt-oss-20b": price, "groq:critic-model": price},
     )

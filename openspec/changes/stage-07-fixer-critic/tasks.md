@@ -71,7 +71,7 @@ runner labels (task 3.3).
   rejects twice → `rejected` after 4 calls; not found in round 2 → `not_found`. Implement the
   `StateGraph` in `src/feedgap/fix/loop.py`. Verify: the tests pass, with no third round in any
   test.
-- [ ] 3.2 First failing tests: a call that raises ends the job `error`, naming the error; a run
+- [x] 3.2 First failing tests: a call that raises ends the job `error`, naming the error; a run
   budget that would be passed ends it `error` naming `FEEDGAP_RUN_BUDGET`, before the call. Implement
   the error paths. Verify: the tests pass.
 - [ ] 3.3 First failing tests: a job's calls share one run ID with runners `fixer` and `critic` and

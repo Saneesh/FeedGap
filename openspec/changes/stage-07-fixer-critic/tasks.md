@@ -34,7 +34,7 @@ runner labels (task 3.3).
 - [x] 1.4 First failing tests: the unit and range rule. `kg` for a width fails, saying it isn't a
   length; `mm` converts to the pack's `cm`; a value outside the range fails, naming the range.
   Implement it with `packs/units`. Verify: the tests pass.
-- [ ] 1.5 First failing tests: the other-field rule. A width claim quoting `Height: 85 cm` fails,
+- [x] 1.5 First failing tests: the other-field rule. A width claim quoting `Height: 85 cm` fails,
   naming height; a width claim quoting `W600×D650mm` passes; an unlabelled `86 cm` passes this rule.
   Implement it with `find_values`. Verify: the tests pass.
 - [ ] 1.6 First failing tests: the check's result. All reasons are listed in rule order; not found

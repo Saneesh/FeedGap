@@ -4,6 +4,9 @@ Each rule catches one way a model invents evidence (design.md, decision 3):
 1. quoting from memory: the quote must be in the listing part it names;
 2. the right sentence with the wrong number: the claimed number must be one of the quote's numbers;
 3. a value that can't be this field's: the unit must be of the field's kind and the value plausible;
+4. another field's number: the quote mustn't label the number as a different field (depth for
+   width). Only the forms the stage 1 text parser knows are caught; an unlabelled `86 cm` is left
+   to the Critic.
 
 Each rule returns None when the claim passes it, or the reason it fails, written for the Fixer to
 read in round 2.
@@ -14,8 +17,9 @@ from decimal import Decimal
 
 from feedgap.catalog.product import Product
 from feedgap.fix.claim import SOURCES, Claim
-from feedgap.packs.pack import FieldSpec
+from feedgap.packs.pack import CategoryPack, FieldSpec
 from feedgap.packs.units import convert, kind_of, plain
+from feedgap.scan.text_values import find_values
 
 _SPACES = re.compile(r"\s+")
 # A whole number in the text: no digit or decimal point just before it, and the regex takes all its
@@ -73,6 +77,31 @@ def unit_reason(claim: Claim, spec: FieldSpec) -> str | None:
     return (
         f"{stated} outside the plausible {spec.name} range "
         f"{plain(spec.min)}-{plain(spec.max)} {spec.unit}."
+    )
+
+
+def other_field_reason(claim: Claim, spec: FieldSpec, pack: CategoryPack) -> str | None:
+    """Rule 4: the quote doesn't give the claimed number to a different field of the pack.
+
+    The parser returns each labelled value in its own field's unit, so the claim is converted to
+    that unit before comparing. When the quote labels the number as this field too (`W60 x D60
+    cm` for a width of 60), the claim passes.
+    """
+    kind = kind_of(claim.unit)
+    if kind is None:
+        return None
+    fields = [
+        stated.field
+        for stated in find_values(claim.quote, pack)
+        if kind_of(stated.unit) is kind
+        and convert(claim.value, claim.unit, stated.unit) == stated.value
+    ]
+    if not fields or spec.name in fields:
+        return None
+    other = fields[0].replace("_", " ")
+    return (
+        f"The quote gives {plain(claim.value)} {claim.unit} as the {other}, not the "
+        f"{spec.name.replace('_', ' ')}."
     )
 
 

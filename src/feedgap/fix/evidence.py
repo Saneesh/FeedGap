@@ -2,17 +2,23 @@
 
 Each rule catches one way a model invents evidence (design.md, decision 3):
 1. quoting from memory: the quote must be in the listing part it names;
+2. the right sentence with the wrong number: the claimed number must be one of the quote's numbers;
 
 Each rule returns None when the claim passes it, or the reason it fails, written for the Fixer to
 read in round 2.
 """
 
 import re
+from decimal import Decimal
 
 from feedgap.catalog.product import Product
 from feedgap.fix.claim import SOURCES, Claim
+from feedgap.packs.units import plain
 
 _SPACES = re.compile(r"\s+")
+# A whole number in the text: no digit or decimal point just before it, and the regex takes all its
+# digits, so `60` is never found inside `600` or `57.5`. A letter before it is fine (`W600`).
+_NUMBER = re.compile(r"(?<![\d.])\d+(?:\.\d+)?")
 
 
 def quote_reason(claim: Claim, product: Product) -> str | None:
@@ -33,6 +39,17 @@ def quote_reason(claim: Claim, product: Product) -> str | None:
     if quote in _normal(text):
         return None
     return f"The quote {claim.quote!r} isn't in the {claim.source}."
+
+
+def number_reason(claim: Claim) -> str | None:
+    """Rule 2: the claimed number is one of the quote's numbers, compared as decimals.
+
+    Comparing `Decimal`s, not strings, makes `600.0` the same number as `600`.
+    """
+    numbers = {Decimal(match.group()) for match in _NUMBER.finditer(claim.quote)}
+    if claim.value in numbers:
+        return None
+    return f"The quote doesn't state {plain(claim.value)}."
 
 
 def _normal(text: str) -> str:

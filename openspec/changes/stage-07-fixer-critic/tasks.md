@@ -29,7 +29,7 @@ runner labels (task 3.3).
   whitespace (`w600 ×  d650mm` matches `W600 × D650mm`); a quote that isn't there fails, naming the
   source; a bullets quote must sit within one bullet; an unknown source fails. Implement the quote
   rule in `src/feedgap/fix/evidence.py`. Verify: the tests pass.
-- [ ] 1.3 First failing tests: the number rule. `600` matches `600.0` and `W600`, `60` doesn't match
+- [x] 1.3 First failing tests: the number rule. `600` matches `600.0` and `W600`, `60` doesn't match
   `600` or `W600`, and `86` matches `86 cm`. Implement it. Verify: the tests pass.
 - [ ] 1.4 First failing tests: the unit and range rule. `kg` for a width fails, saying it isn't a
   length; `mm` converts to the pack's `cm`; a value outside the range fails, naming the range.

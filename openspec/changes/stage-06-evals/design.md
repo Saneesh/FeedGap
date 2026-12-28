@@ -57,8 +57,11 @@ flowchart LR
     RECORD --> GATE[CI: evals gate<br/>replay, judge, compare]
 ```
 
-The baseline is one setup of the grid, so the sweep's baseline cells are cache hits and cost no
-quota.
+The baseline (`agent/default/8`) runs as its own batch. The default grid sets an effort on every
+setup, so it doesn't include the baseline, and its report has no baseline in the same batch to
+compare against: the baseline batch's report stands beside it instead. Adding the default effort
+to the grid would give the comparison for about one more day of free-tier quota; the human chose
+the shorter sweep.
 
 ## Decisions
 

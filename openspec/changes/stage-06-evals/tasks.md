@@ -169,8 +169,8 @@ chat model, sleeps for real, or opens a network connection.
   Commit it as given. Verify: `feedgap evals report --batch <baseline>` shows the bar and whether the
   baseline clears it.
 - [ ] 8.4 With the human's go-ahead, and the model, caps and dry-run days stated first, run the default
-  sweep, resuming across days. Verify: the batch ends `done`, the baseline cells are cache hits, and
-  the outputs of `feedgap evals report` and `feedgap runs --batch <id> --by effort --by max_steps` are
+  sweep, resuming across days. The grid doesn't include the baseline (see design.md, "The flow"),
+  so its report shows no baseline lines. Verify: the batch ends `done`, and the outputs of `feedgap evals report` and `feedgap runs --batch <id> --by effort --by max_steps` are
   saved in the scratchpad.
 - [ ] 8.5 Show the human the report's recommendation. Once they name the setup, run `feedgap evals
   choose`, then `feedgap evals record`, which takes the replies from the cache with no live call, then

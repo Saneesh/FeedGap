@@ -47,7 +47,7 @@ runner labels (task 3.3).
   its ID on the first line. `fixer/v1` says to answer not found rather than guess and to quote
   exactly; `critic/v1` says to judge only the quote and the text. Write both prompt files. Verify:
   the tests pass, and every prompt-files test passes unchanged.
-- [ ] 2.2 First failing tests: the Fixer's messages show the field's name, kind and unit and the
+- [x] 2.2 First failing tests: the Fixer's messages show the field's name, kind and unit and the
   product's ID, category, title, bullets and description. They don't show other attribute values,
   the gap's detail or any answer-key value (a test plants a distinctive true value and searches
   every message). Round 2's messages add round 1's tool call and a tool result with every reason.

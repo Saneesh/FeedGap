@@ -1,0 +1,6 @@
+{
+  "id": "bar/v1",
+  "min_pass_rate": 0.9,
+  "reason": "The baseline agent/default/8 passed 17 of 18 (0.94, 95% range 0.74 to 0.99); its one failure was a provider parse error, now retried once. 0.9 allows 1 failure in 18 cells.",
+  "set_on": "2026-12-28"
+}

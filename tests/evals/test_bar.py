@@ -54,6 +54,10 @@ def test_a_missing_file_is_no_bar_set(tmp_path: Path) -> None:
     assert bar_text(None) == NO_BAR == "no bar set"
 
 
-def test_no_bar_file_ships_yet() -> None:
-    # The human writes it after seeing the baseline (task 8.2).
-    assert not bar_path().exists()
+def test_the_shipped_bar_is_bar_v1_at_0_9() -> None:
+    # The human set it after seeing the baseline (task 8.3); CI's gate reads this same file.
+    bar = load_bar(bar_path())
+
+    assert bar is not None
+    assert bar.id == "bar/v1"
+    assert bar.min_pass_rate == 0.9

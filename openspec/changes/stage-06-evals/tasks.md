@@ -165,7 +165,7 @@ chat model, sleeps for real, or opens a network connection.
   and the call records 2 attempts; a second one on the same call ends it after 2 attempts, even with
   retries to spare; a 400 with any other code is still not retried. Then the gateway's retry check.
   The baseline is not run again. Verify: the retry tests and the existing gateway tests pass.
-- [ ] 8.3 The human writes `src/feedgap/evals/data/quality_bar.json` (`bar/v1`) from the baseline.
+- [x] 8.3 The human writes `src/feedgap/evals/data/quality_bar.json` (`bar/v1`) from the baseline.
   Commit it as given. Verify: `feedgap evals report --batch <baseline>` shows the bar and whether the
   baseline clears it.
 - [ ] 8.4 With the human's go-ahead, and the model, caps and dry-run days stated first, run the default

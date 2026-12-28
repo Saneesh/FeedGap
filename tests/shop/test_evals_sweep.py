@@ -42,7 +42,9 @@ def test_the_default_sweep_is_9_setups_and_162_cells_within_the_batch_caps() -> 
         "Setups:      9, cheapest first: workflow/low/3, workflow/medium/3, workflow/high/3, "
         "agent/low/4, agent/medium/4, agent/high/4, agent/low/8, agent/medium/8, agent/high/8"
     ) in out
-    assert "Bar:         no bar set" in out
+    assert (
+        "Bar:         bar/v1: pass rate at least 0.9, setups that can't clear it are eliminated"
+    ) in out
     assert "Run cap:     $0.02" in out
     assert "Batch cap:   $0.50" in out
     assert "Nothing was run or saved." in out

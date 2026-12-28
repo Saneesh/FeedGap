@@ -31,7 +31,7 @@ runner labels (task 3.3).
   rule in `src/feedgap/fix/evidence.py`. Verify: the tests pass.
 - [x] 1.3 First failing tests: the number rule. `600` matches `600.0` and `W600`, `60` doesn't match
   `600` or `W600`, and `86` matches `86 cm`. Implement it. Verify: the tests pass.
-- [ ] 1.4 First failing tests: the unit and range rule. `kg` for a width fails, saying it isn't a
+- [x] 1.4 First failing tests: the unit and range rule. `kg` for a width fails, saying it isn't a
   length; `mm` converts to the pack's `cm`; a value outside the range fails, naming the range.
   Implement it with `packs/units`. Verify: the tests pass.
 - [ ] 1.5 First failing tests: the other-field rule. A width claim quoting `Height: 85 cm` fails,

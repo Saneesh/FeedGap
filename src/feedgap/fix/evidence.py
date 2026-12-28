@@ -3,6 +3,7 @@
 Each rule catches one way a model invents evidence (design.md, decision 3):
 1. quoting from memory: the quote must be in the listing part it names;
 2. the right sentence with the wrong number: the claimed number must be one of the quote's numbers;
+3. a value that can't be this field's: the unit must be of the field's kind and the value plausible;
 
 Each rule returns None when the claim passes it, or the reason it fails, written for the Fixer to
 read in round 2.
@@ -13,7 +14,8 @@ from decimal import Decimal
 
 from feedgap.catalog.product import Product
 from feedgap.fix.claim import SOURCES, Claim
-from feedgap.packs.units import plain
+from feedgap.packs.pack import FieldSpec
+from feedgap.packs.units import convert, kind_of, plain
 
 _SPACES = re.compile(r"\s+")
 # A whole number in the text: no digit or decimal point just before it, and the regex takes all its
@@ -50,6 +52,28 @@ def number_reason(claim: Claim) -> str | None:
     if claim.value in numbers:
         return None
     return f"The quote doesn't state {plain(claim.value)}."
+
+
+def unit_reason(claim: Claim, spec: FieldSpec) -> str | None:
+    """Rule 3: the unit measures what the field measures, and the value, converted to the pack's
+    unit, is inside the field's plausible range."""
+    kind = kind_of(claim.unit)
+    if kind is None:
+        return f"{claim.unit!r} isn't a unit FeedGap knows."
+    if kind is not spec.kind:
+        return f"{claim.unit!r} is a {kind}, not a {spec.kind}."
+    value = plain(convert(claim.value, claim.unit, spec.unit))
+    if spec.min <= value <= spec.max:
+        return None
+    stated = f"{plain(claim.value)} {claim.unit}"
+    if claim.unit != spec.unit:
+        stated += f" is {value} {spec.unit},"
+    else:
+        stated += " is"
+    return (
+        f"{stated} outside the plausible {spec.name} range "
+        f"{plain(spec.min)}-{plain(spec.max)} {spec.unit}."
+    )
 
 
 def _normal(text: str) -> str:

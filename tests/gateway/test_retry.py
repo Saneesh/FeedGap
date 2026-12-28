@@ -29,6 +29,17 @@ def bad_request() -> BadRequestError:
     return BadRequestError("tool call validation failed", response=response, body=None)
 
 
+def bad_request_with_code(code: str) -> BadRequestError:
+    """A 400 whose JSON body names an error code, as Groq sends it and its SDK parses it."""
+    body = {"error": {"message": "Parsing failed.", "type": "invalid_request_error", "code": code}}
+    response = httpx.Response(400, json=body, request=REQUEST)
+    return BadRequestError(f"Error code: 400 - {body}", response=response, body=body)
+
+
+def unparsable_reply() -> BadRequestError:
+    return bad_request_with_code("output_parse_failed")
+
+
 class Script:
     """Raises or returns from `items` in order, counting calls."""
 
@@ -87,6 +98,46 @@ def test_a_bad_request_is_not_retried() -> None:
 
     assert script.calls == 1
     assert sleeps.seconds == []
+
+
+def test_a_bad_request_with_another_error_code_is_not_retried() -> None:
+    script, sleeps = Script(bad_request_with_code("tool_use_failed"), "never"), Sleeps()
+
+    with pytest.raises(BadRequestError):
+        _call(script, sleeps)
+
+    assert script.calls == 1
+
+
+def test_an_unparsable_reply_is_retried_once() -> None:
+    script, sleeps = Script(unparsable_reply(), "reply"), Sleeps()
+
+    assert _call(script, sleeps) == ("reply", 2)
+    assert len(sleeps.seconds) == 1
+
+
+def test_a_second_unparsable_reply_ends_the_call_with_retries_to_spare() -> None:
+    script, sleeps = Script(unparsable_reply(), unparsable_reply(), "never"), Sleeps()
+
+    with pytest.raises(RetriesExhausted) as raised:
+        _call(script, sleeps)
+
+    assert script.calls == 2
+    assert raised.value.attempts == 2
+    assert "output_parse_failed" in str(raised.value)
+
+
+def test_an_unparsable_reply_after_a_rate_limit_still_gets_its_one_retry() -> None:
+    script, sleeps = Script(rate_limit("1"), unparsable_reply(), "reply"), Sleeps()
+
+    assert _call(script, sleeps) == ("reply", 3)
+
+
+def test_with_no_retries_an_unparsable_reply_is_not_retried() -> None:
+    script, sleeps = Script(unparsable_reply(), "never"), Sleeps()
+
+    with pytest.raises(RetriesExhausted, match="1 attempt"):
+        _call(script, sleeps, RetryPolicy(retries=0, max_wait_seconds=60))
 
 
 def test_a_server_error_past_the_retry_limit_names_the_attempts_and_the_error() -> None:

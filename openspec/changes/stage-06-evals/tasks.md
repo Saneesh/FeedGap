@@ -161,18 +161,22 @@ chat model, sleeps for real, or opens a network connection.
   - run `feedgap evals report --batch <id>`.
 
   Keep the output. Verify: the batch ends `done`, resuming the next day if needed.
-- [ ] 8.2 The human writes `src/feedgap/evals/data/quality_bar.json` (`bar/v1`) from the baseline.
+- [x] 8.2 First failing tests: an HTTP 400 with the error code `output_parse_failed` is retried once
+  and the call records 2 attempts; a second one on the same call ends it after 2 attempts, even with
+  retries to spare; a 400 with any other code is still not retried. Then the gateway's retry check.
+  The baseline is not run again. Verify: the retry tests and the existing gateway tests pass.
+- [ ] 8.3 The human writes `src/feedgap/evals/data/quality_bar.json` (`bar/v1`) from the baseline.
   Commit it as given. Verify: `feedgap evals report --batch <baseline>` shows the bar and whether the
   baseline clears it.
-- [ ] 8.3 With the human's go-ahead, and the model, caps and dry-run days stated first, run the default
+- [ ] 8.4 With the human's go-ahead, and the model, caps and dry-run days stated first, run the default
   sweep, resuming across days. Verify: the batch ends `done`, the baseline cells are cache hits, and
   the outputs of `feedgap evals report` and `feedgap runs --batch <id> --by effort --by max_steps` are
   saved in the scratchpad.
-- [ ] 8.4 Show the human the report's recommendation. Once they name the setup, run `feedgap evals
+- [ ] 8.5 Show the human the report's recommendation. Once they name the setup, run `feedgap evals
   choose`, then `feedgap evals record`, which takes the replies from the cache with no live call, then
   `feedgap evals gate`. Commit `chosen_setup.json` and `recordings.jsonl`. Verify: the gate exits 0,
   and the recordings hold no key-shaped value.
-- [ ] 8.5 Write `docs/stages/06-evals.md`. Cover:
+- [ ] 8.6 Write `docs/stages/06-evals.md`. Cover:
   - why the shopper needs a clean feed, a bar, a sweep and a gate;
   - the flow as a Mermaid diagram;
   - how scores, the Wilson interval, cost per completed mission and elimination work;
@@ -184,9 +188,9 @@ chat model, sleeps for real, or opens a network connection.
     resume).
 
   Verify: the steps that need no chat model run as written.
-- [ ] 8.6 Add draft entries to `docs/decisions.md` for each design decision, each with the alternatives
+- [ ] 8.7 Add draft entries to `docs/decisions.md` for each design decision, each with the alternatives
   considered. Verify: every decision in design.md has an entry.
-- [ ] 8.7 Run `uv run ruff format`, `uv run ruff check`, `uv run pyright`, `uv run pytest`, `uv run
+- [ ] 8.8 Run `uv run ruff format`, `uv run ruff check`, `uv run pyright`, `uv run pytest`, `uv run
   feedgap evals gate` and `openspec validate stage-06-evals --strict`, then summarise the stage and
   suggest the tag `stage-06`. Verify: all checks pass.
 

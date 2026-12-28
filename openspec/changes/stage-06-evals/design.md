@@ -373,11 +373,25 @@ Alternatives considered:
   - `recording.py`: writing and reading recordings;
   - `gate.py`: the gate's checks and annotations;
   - `report.py`.
-- `src/feedgap/evals/data/`: `quality_bar.json` (written by the human in task 8.2),
+- `src/feedgap/evals/data/`: `quality_bar.json` (written by the human in task 8.3),
   `chosen_setup.json` and `recordings.jsonl`.
 - `src/feedgap/models/data/capabilities.json`.
 - The CLI gains `data generate --clean`, `shop --effort`, and the `evals` group: `sweep`, `report`,
   `choose`, `record` and `gate`.
+
+### 18. One retry for a reply the provider couldn't parse
+
+The baseline's one failure was Groq's HTTP 400 `output_parse_failed`: `gpt-oss-20b` wrote a tool
+call that Groq couldn't parse. Unlike other 400s, the same request can succeed on a second try,
+because the model's output varies. The gateway retries it once, inside the existing retry limit, and
+a second one ends the call, so a model that keeps failing this way still shows up in the pass rate.
+
+- **Alternatives:** no retry (the failure counts against the setup, as in the baseline); treating
+  it like a 5xx, with up to 3 retries (more paid calls on a failure that may not pass); retrying in
+  the shopper instead of the gateway (every runner would need it).
+- **Cost:** at most one more call when it happens, about $0.0003 at the baseline's prices.
+- **The baseline isn't run again:** its failure stays recorded. Retried calls in later batches show
+  2 attempts, so the effect can be counted.
 
 ## Risks / Trade-offs
 

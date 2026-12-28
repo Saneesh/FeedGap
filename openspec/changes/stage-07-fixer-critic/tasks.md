@@ -52,7 +52,7 @@ runner labels (task 3.3).
   the gap's detail or any answer-key value (a test plants a distinctive true value and searches
   every message). Round 2's messages add round 1's tool call and a tool result with every reason.
   Implement the messages in `src/feedgap/fix/fixer.py`. Verify: the tests pass.
-- [ ] 2.3 First failing tests: the `submit_answer` tool's schema. A found answer needs a value,
+- [x] 2.3 First failing tests: the `submit_answer` tool's schema. A found answer needs a value,
   unit, source and quote; a not found answer needs a reason. A scripted reply with missing or
   ill-typed arguments becomes a failed check whose reason is pydantic's message; a reply with no
   tool call becomes the same. Implement the answer parsing. Verify: the tests pass.

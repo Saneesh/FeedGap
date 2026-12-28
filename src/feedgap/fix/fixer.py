@@ -5,18 +5,98 @@ description, plus the field it must find. It never sees the product's other attr
 gap scan's detail or an answer key, so a value it proposes can only come from the text it can quote
 (fixer spec, "What the Fixer is shown").
 
-Libraries: `langchain-core`'s message classes are the conversation the gateway sends. A
-`ToolMessage` answers one tool call by its ID, which is how the model is told its `submit_answer`
-was refused.
+The Fixer answers by calling one tool, `submit_answer`, whose arguments are `SubmitAnswer`. One
+tool with a `found` flag is simpler for a small model than a choice of two tools (design.md,
+decision 2). An answer that can't be read is `Unreadable`: the loop treats it as a failed evidence
+check, so round 2 can correct it.
+
+Libraries:
+- `langchain-core`'s message classes are the conversation the gateway sends. A `ToolMessage`
+  answers one tool call by its ID, which is how the model is told its `submit_answer` was refused.
+- `pydantic` checks the tool's arguments and gives each problem a readable message.
 """
 
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Self
+
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from feedgap.catalog.product import Product
+from feedgap.fix.claim import Answer, Claim, NotFound
 from feedgap.packs.pack import FieldSpec
 from feedgap.prompts.loader import Prompt
 
 FIXER_PROMPT_ID = "fixer/v1"
+SUBMIT_ANSWER = "submit_answer"
+_FOUND_PARTS = ("value", "unit", "source", "quote")
+
+
+class SubmitAnswer(BaseModel):
+    """Submit the field's value with its evidence, or say that the text doesn't state it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    found: bool = Field(description="true if the text states the value, false if it doesn't.")
+    value: Decimal | None = Field(default=None, description="The number, such as 59.5.")
+    unit: str | None = Field(default=None, description="The unit the text uses, such as cm.")
+    source: str | None = Field(default=None, description="title, bullets or description.")
+    quote: str | None = Field(
+        default=None, description="The text that states the value, copied exactly."
+    )
+    reason: str | None = Field(default=None, description="When not found: one sentence saying why.")
+
+    # `mode="after"` runs once every field is checked, so it can check the fields together.
+    @model_validator(mode="after")
+    def _parts_for_the_answer(self) -> Self:
+        if self.found:
+            missing = [name for name in _FOUND_PARTS if getattr(self, name) is None]
+            if missing:
+                needed = " and ".join(f"a {name}" for name in missing)
+                raise ValueError(f"a found answer needs {needed}")
+        elif not self.reason:
+            raise ValueError("a not found answer needs a reason")
+        return self
+
+
+@dataclass(frozen=True)
+class Unreadable:
+    """A reply the loop can't use as an answer, and why: it counts as a failed check."""
+
+    reason: str
+
+
+def parse_answer(reply: AIMessage) -> Answer | Unreadable:
+    """The Fixer's answer from its reply's one `submit_answer` call."""
+    calls = [call for call in reply.tool_calls if call["name"] == SUBMIT_ANSWER]
+    if not calls:
+        return Unreadable(reason=f"The answer has no {SUBMIT_ANSWER} call.")
+    if len(calls) > 1:
+        return Unreadable(reason=f"Call {SUBMIT_ANSWER} once, not {len(calls)} times.")
+    try:
+        answer = SubmitAnswer.model_validate(calls[0]["args"])
+    except ValidationError as error:
+        return Unreadable(reason=f"Invalid {SUBMIT_ANSWER} arguments: {_describe(error)}.")
+    if not answer.found:
+        return NotFound(reason=answer.reason or "")
+    # The validator above has made sure these are set; the `or` only satisfies the type checker.
+    return Claim(
+        value=answer.value or Decimal(0),
+        unit=answer.unit or "",
+        source=answer.source or "",
+        quote=answer.quote or "",
+    )
+
+
+def _describe(error: ValidationError) -> str:
+    """Each problem as `field: message`, or just the message for a rule over several fields."""
+    parts: list[str] = []
+    for detail in error.errors():
+        message = str(detail["msg"]).removeprefix("Value error, ")
+        location = ".".join(str(part) for part in detail["loc"])
+        parts.append(f"{location}: {message}" if location else message)
+    return "; ".join(parts)
 
 
 def fixer_messages(prompt: Prompt, spec: FieldSpec, product: Product) -> tuple[BaseMessage, ...]:

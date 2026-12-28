@@ -5,18 +5,32 @@ before the first model call, so a mistake never costs one. Jobs run one at a tim
 tier, the daily request limit sets the pace, not concurrency (design.md, decision 9).
 """
 
-from decimal import Decimal
+from collections.abc import Mapping
+from decimal import ROUND_CEILING, Decimal
 from pathlib import Path
 from typing import Annotated, NoReturn
 
 import typer
 
+from feedgap.catalog.product import Product
 from feedgap.config.errors import ConfigError
 from feedgap.config.settings import load_settings
 from feedgap.feed.identity import single_merchant
 from feedgap.feed.jsonl import FeedError, import_feed
+from feedgap.fix.claim import Claim
+from feedgap.fix.critic import critic_messages
+from feedgap.fix.fixer import fixer_messages
 from feedgap.fix.jobs import FixJob, fix_jobs
-from feedgap.fix.loop import JobResult, Outcome, RoleModel, role_models, run_fix_job
+from feedgap.fix.loop import (
+    MAX_ROUNDS,
+    JobResult,
+    Outcome,
+    RoleModel,
+    role_models,
+    run_fix_job,
+    submit_answer_tool,
+    submit_verdict_tool,
+)
 from feedgap.fix.proposals import (
     DEFAULT_PROPOSALS,
     ProposalsError,
@@ -24,14 +38,17 @@ from feedgap.fix.proposals import (
     done_jobs,
     read_proposals,
 )
+from feedgap.gateway.budget import most_call_cost
 from feedgap.gateway.build import build_gateway
 from feedgap.gateway.retry import RateLimited
 from feedgap.gateway.settings import GatewaySettings, load_gateway_settings
-from feedgap.models.clients import chat_model_for
-from feedgap.packs.pack import load_packs
+from feedgap.models.clients import MAX_OUTPUT_TOKENS, chat_model_for
+from feedgap.packs.pack import CategoryPack, load_packs
 from feedgap.packs.units import plain
 from feedgap.pricing.cost import decimal_text, total_cost
-from feedgap.pricing.prices import load_shipped_prices
+from feedgap.pricing.prices import PriceFile, load_shipped_prices
+from feedgap.swarm.plan import days_needed
+from feedgap.telemetry.fingerprints import tools_chars
 from feedgap.telemetry.settings import load_telemetry_settings
 from feedgap.telemetry.tracing import setup_tracing
 
@@ -44,6 +61,9 @@ def fix(
     limit: Annotated[
         int | None, typer.Option(min=1, help="Run only this many of the jobs not done yet.")
     ] = None,
+    dry_run: Annotated[
+        bool, typer.Option(help="List the jobs and estimate calls and cost; call no model.")
+    ] = False,
 ) -> None:
     """Propose each missing value from the listing's text. Calls the fixer and critic models."""
     if not feed.is_file():
@@ -70,6 +90,14 @@ def fix(
     waiting = [job for job in fix_jobs(products, packs) if _key(job) not in done]
     todo = waiting[:limit] if limit else waiting
     prices = load_shipped_prices()
+    if dry_run:
+        products_of = [by_id[job.product_id] for job in todo]
+        typer.echo(
+            "\n".join(
+                dry_run_lines(todo, products_of, packs, fixer, critic, prices, gateway_settings)
+            )
+        )
+        return
     typer.echo("\n".join(_header(len(todo), len(done), out, fixer, critic, gateway_settings)))
     # The run's cap can only be kept when every call's cost is known.
     priced = all(prices.price_for(role.ref.provider, role.ref.model_id) for role in (fixer, critic))
@@ -110,6 +138,73 @@ def fix(
     typer.echo("\n".join(_summary(results, out)))
     if stop:
         _fail(stop)
+
+
+def dry_run_lines(
+    todo: list[FixJob],
+    products: list[Product],
+    packs: Mapping[str, CategoryPack],
+    fixer: RoleModel,
+    critic: RoleModel,
+    prices: PriceFile,
+    settings: GatewaySettings,
+) -> list[str]:
+    """The jobs a run would do, the most calls and cost they could take, and the free-tier days.
+
+    Each job can make at most 4 calls: two rounds of a Fixer and a Critic call. The cost bound
+    prices each call at its estimated input plus the full output cap, as the budget check does,
+    with round 2's input counted as twice round 1's (it repeats round 1 and adds the reasons).
+    """
+    calls = MAX_ROUNDS * 2 * len(todo)
+    jobs = "job" if len(todo) == 1 else "jobs"
+    lines = [f"Dry run: {len(todo)} {jobs}, at most {calls} calls"]
+    lines += [f"  {job.product_id} {job.field} ({job.gap_kind.value})" for job in todo]
+    lines.append(f"Cost:     {_most_cost_text(todo, products, packs, fixer, critic, prices)}")
+    days = days_needed(calls, settings.rate_rpd)
+    day_word = "day" if days == 1 else "days"
+    lines.append(
+        f"Requests: at most {calls}, {days} {day_word} at {settings.rate_rpd} requests a day"
+    )
+    lines.append("No model was called and nothing was written.")
+    return lines
+
+
+def _most_cost_text(
+    todo: list[FixJob],
+    products: list[Product],
+    packs: Mapping[str, CategoryPack],
+    fixer: RoleModel,
+    critic: RoleModel,
+    prices: PriceFile,
+) -> str:
+    fixer_price = prices.price_for(fixer.ref.provider, fixer.ref.model_id)
+    critic_price = prices.price_for(critic.ref.provider, critic.ref.model_id)
+    if fixer_price is None or critic_price is None:
+        unpriced = fixer if fixer_price is None else critic
+        return f"not known: {_model(unpriced)} has no price"
+    answer_chars = tools_chars((submit_answer_tool(),))
+    verdict_chars = tools_chars((submit_verdict_tool(),))
+    total = Decimal(0)
+    for job, product in zip(todo, products, strict=True):
+        spec = packs[product.category].field(job.field)
+        first = fixer_messages(fixer.prompt, spec, product)
+        # The longest quote a claim could have: the whole description.
+        claim = Claim(
+            value=Decimal(0), unit=spec.unit, source="description", quote=product.description
+        )
+        judged = critic_messages(critic.prompt, spec, claim, product)
+        for messages, chars, price in (
+            (first, answer_chars, fixer_price),
+            ((*first, *first), answer_chars, fixer_price),
+            (judged, verdict_chars, critic_price),
+            (judged, verdict_chars, critic_price),
+        ):
+            total += most_call_cost(
+                messages, tools_chars=chars, max_output_tokens=MAX_OUTPUT_TOKENS, price=price
+            )
+    # Rounded up, so the bound stays a bound.
+    rounded = total.quantize(Decimal("0.0001"), ROUND_CEILING)
+    return f"at most ${decimal_text(rounded)} at today's prices"
 
 
 def _cap_stop(spent: Decimal, settings: GatewaySettings) -> str | None:

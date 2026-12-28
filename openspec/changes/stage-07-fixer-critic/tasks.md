@@ -101,7 +101,7 @@ runner labels (task 3.3).
   no later job and prints the command to run again; a job whose full cap would take the run past
   `FEEDGAP_BATCH_BUDGET` doesn't start, nor does any later job, and the message names the setting.
   Implement both stops. Verify: the tests pass.
-- [ ] 4.4 First failing tests: `--dry-run` on the default catalog lists 32 jobs and at most 128
+- [x] 4.4 First failing tests: `--dry-run` on the default catalog lists 32 jobs and at most 128
   calls, estimates the cost and the free-tier days, makes no model call and writes no file.
   Implement it. Verify: the tests pass.
 - [ ] 4.5 First failing tests: with `--answer-key`, the summary counts right, wrong, missed, right

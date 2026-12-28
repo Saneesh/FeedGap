@@ -225,8 +225,8 @@ def _run(
     span: Span,
 ) -> JobResult:
     """The job inside its span: the graph, run from round 1."""
-    answer_tool = _tool(SUBMIT_ANSWER, SubmitAnswer)
-    verdict_tool = _tool(SUBMIT_VERDICT, SubmitVerdict)
+    answer_tool = submit_answer_tool()
+    verdict_tool = submit_verdict_tool()
     steps = _Steps(
         job=job,
         product=product,
@@ -543,6 +543,16 @@ def _answer_json(answer: Answer | Unreadable) -> dict[str, Any]:
     if isinstance(answer, NotFound):
         return {"found": False, "reason": answer.reason}
     return {"unreadable": answer.reason}
+
+
+def submit_answer_tool() -> BaseTool:
+    """The Fixer's one tool."""
+    return _tool(SUBMIT_ANSWER, SubmitAnswer)
+
+
+def submit_verdict_tool() -> BaseTool:
+    """The Critic's one tool."""
+    return _tool(SUBMIT_VERDICT, SubmitVerdict)
 
 
 def _tool(name: str, schema: type[BaseModel]) -> BaseTool:

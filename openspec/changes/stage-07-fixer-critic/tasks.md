@@ -20,7 +20,7 @@ runner labels (task 3.3).
 
 ## 1. Fix jobs and the evidence check
 
-- [ ] 1.1 First failing tests: on the default generated catalog, the jobs are one per planted
+- [x] 1.1 First failing tests: on the default generated catalog, the jobs are one per planted
   `missing_text`, `missing_image`, `missing_nowhere` and `wrong_unit` problem (32), and none comes
   from a conflict. A product with no gaps has no job, an `invalid_unit` gap makes a job, and the
   order is product ID, then pack field order. Implement `src/feedgap/fix/jobs.py` on top of

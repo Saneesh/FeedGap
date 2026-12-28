@@ -104,7 +104,7 @@ runner labels (task 3.3).
 - [x] 4.4 First failing tests: `--dry-run` on the default catalog lists 32 jobs and at most 128
   calls, estimates the cost and the free-tier days, makes no model call and writes no file.
   Implement it. Verify: the tests pass.
-- [ ] 4.5 First failing tests: with `--answer-key`, the summary counts right, wrong, missed, right
+- [x] 4.5 First failing tests: with `--answer-key`, the summary counts right, wrong, missed, right
   not found and unkeyed. A proposal for a `missing_image` problem counts as wrong and is listed; a
   correct value in `mm` for a `cm` field counts as right. Implement it in
   `src/feedgap/fix/report.py`. Verify: the tests pass.

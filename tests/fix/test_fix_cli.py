@@ -12,6 +12,8 @@ from feedgap.config.settings import Settings
 from feedgap.feed.jsonl import export_feed
 from feedgap.fix import command as fix_command
 from feedgap.fix.proposals import read_proposals
+from feedgap.synth.answer_key import AnswerKey, KeyEntry
+from feedgap.synth.plant import ProblemKind
 
 runner = CliRunner()
 
@@ -104,3 +106,46 @@ def test_a_missing_feed_is_refused(fixer: ListingFixer) -> None:
 
     assert result.exit_code == 1
     assert "There is no feed at nowhere.jsonl" in result.output
+
+
+def test_answer_key_counts_the_proposals_against_it(
+    fixer: ListingFixer, fix_feed: Path, tmp_path: Path
+) -> None:
+    key = tmp_path / "answer_key.json"
+    key.write_text(
+        AnswerKey(
+            format_version=1,
+            seed=7,
+            product_count=4,
+            problems=(
+                KeyEntry(
+                    product_id="DW-016",
+                    field="width",
+                    kind=ProblemKind.MISSING_TEXT,
+                    true_value="56.5",
+                    unit="cm",
+                    feed_value=None,
+                    sources=("description", "image"),
+                    stated_values={},
+                ),
+            ),
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(cli.app, ["fix", str(fix_feed), "--answer-key", str(key)])
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "Answer key: right 1, wrong 0, missed 0, right not found 0, unkeyed 2, not judged 0"
+        in result.output
+    )
+
+
+def test_a_missing_answer_key_is_refused_before_any_call(
+    fixer: ListingFixer, fix_feed: Path
+) -> None:
+    result = runner.invoke(cli.app, ["fix", str(fix_feed), "--answer-key", "none.json"])
+
+    assert result.exit_code == 1
+    assert fixer.calls == []

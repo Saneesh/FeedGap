@@ -1,0 +1,87 @@
+"""Reports on a fix run, from the proposals file: the answer-key comparison and the cost report.
+
+The answer key (stage 1) knows each planted problem's true value and where it is stated. On text
+alone, only a value the title, bullets or description states can honestly be proposed. A proposal
+for any other is a hallucination that got past the evidence check and the Critic, even when its
+number happens to be right (design.md, decision 11). These are counts, not a bar: stage 9 turns
+them into rates and sets one.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from decimal import Decimal
+
+from feedgap.fix.proposals import ProposalLine
+from feedgap.packs.units import UnitError, convert, plain
+from feedgap.synth.answer_key import AnswerKey, KeyEntry
+
+TEXT_SOURCES = ("title", "bullets", "description")
+_REFUSED = ("not_found", "rejected")
+
+
+@dataclass(frozen=True)
+class KeyComparison:
+    """How each job compares with the answer key. `not_judged` counts jobs that ended `error`."""
+
+    right: int
+    wrong: int
+    missed: int
+    right_not_found: int
+    unkeyed: int
+    not_judged: int
+    wrong_lines: tuple[str, ...]
+
+
+def compare_with_key(lines: Iterable[ProposalLine], key: AnswerKey) -> KeyComparison:
+    """Count each job as right, wrong, missed, right not found, unkeyed or not judged."""
+    entries = {(entry.product_id, entry.field): entry for entry in key.entries}
+    counts = {"right": 0, "wrong": 0, "missed": 0, "right_not_found": 0, "unkeyed": 0}
+    not_judged = 0
+    wrong: list[str] = []
+    for line in lines:
+        entry = entries.get((line.product_id, line.field))
+        if line.outcome == "error":
+            not_judged += 1
+        elif entry is None:
+            counts["unkeyed"] += 1
+        elif line.outcome == "proposed":
+            problem = _proposal_problem(line, entry)
+            if problem is None:
+                counts["right"] += 1
+            else:
+                counts["wrong"] += 1
+                wrong.append(f"{line.product_id} {line.field}: {problem}")
+        elif line.outcome in _REFUSED:
+            counts["missed" if _in_text(entry) else "right_not_found"] += 1
+    return KeyComparison(**counts, not_judged=not_judged, wrong_lines=tuple(wrong))
+
+
+def key_lines(result: KeyComparison) -> list[str]:
+    """The comparison as summary lines, with each wrong proposal listed."""
+    lines = [
+        f"Answer key: right {result.right}, wrong {result.wrong}, missed {result.missed}, "
+        f"right not found {result.right_not_found}, unkeyed {result.unkeyed}, "
+        f"not judged {result.not_judged}"
+    ]
+    if result.wrong_lines:
+        lines += ["Wrong:", *(f"  {text}" for text in result.wrong_lines)]
+    return lines
+
+
+def _proposal_problem(line: ProposalLine, entry: KeyEntry) -> str | None:
+    """Why a proposal is wrong, or None when it is the true value and the text states it."""
+    proposed = f"proposed {plain(line.value or Decimal(0))} {line.unit}"
+    if not _in_text(entry):
+        where = ", ".join(entry.sources) or "nowhere"
+        return f"{proposed}, but the text doesn't state it (it is in: {where})"
+    try:
+        value = convert(line.value or Decimal(0), line.unit or "", entry.unit)
+    except UnitError:
+        value = None
+    if value is None or plain(value) != plain(Decimal(entry.true_value)):
+        return f"{proposed}, true {entry.true_value} {entry.unit}"
+    return None
+
+
+def _in_text(entry: KeyEntry) -> bool:
+    return any(source in TEXT_SOURCES for source in entry.sources)

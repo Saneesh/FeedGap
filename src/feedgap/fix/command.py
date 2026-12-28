@@ -38,6 +38,7 @@ from feedgap.fix.proposals import (
     done_jobs,
     read_proposals,
 )
+from feedgap.fix.report import compare_with_key, key_lines
 from feedgap.gateway.budget import most_call_cost
 from feedgap.gateway.build import build_gateway
 from feedgap.gateway.retry import RateLimited
@@ -48,6 +49,7 @@ from feedgap.packs.units import plain
 from feedgap.pricing.cost import decimal_text, total_cost
 from feedgap.pricing.prices import PriceFile, load_shipped_prices
 from feedgap.swarm.plan import days_needed
+from feedgap.synth.answer_key import AnswerKeyError, read_answer_key
 from feedgap.telemetry.fingerprints import tools_chars
 from feedgap.telemetry.settings import load_telemetry_settings
 from feedgap.telemetry.tracing import setup_tracing
@@ -60,6 +62,10 @@ def fix(
     ] = DEFAULT_PROPOSALS,
     limit: Annotated[
         int | None, typer.Option(min=1, help="Run only this many of the jobs not done yet.")
+    ] = None,
+    answer_key: Annotated[
+        Path | None,
+        typer.Option(help="Count right and wrong proposals against a generated answer key."),
     ] = None,
     dry_run: Annotated[
         bool, typer.Option(help="List the jobs and estimate calls and cost; call no model.")
@@ -74,6 +80,7 @@ def fix(
         # A fix run is for one merchant's feed, as a shopper run is.
         single_merchant(products)
         lines = read_proposals(out)
+        key = read_answer_key(answer_key) if answer_key else None
         settings = load_settings()
         gateway_settings = load_gateway_settings()
         telemetry_settings = load_telemetry_settings()
@@ -81,7 +88,7 @@ def fix(
         fixer, critic = role_models(settings, chat_model_for)
     except FeedError as error:
         _fail(str(error))
-    except ProposalsError as error:
+    except (ProposalsError, AnswerKeyError) as error:
         _fail(str(error))
     except ConfigError as error:
         _fail("\n".join(["Configuration problems:", *(f"  - {p}" for p in error.problems)]))
@@ -136,6 +143,9 @@ def fix(
         # Send the spans still queued, waiting at most a few seconds, even if a job raised.
         tracing.close()
     typer.echo("\n".join(_summary(results, out)))
+    if key is not None:
+        # Every job in the file, so a run resumed over several days is compared whole.
+        typer.echo("\n".join(key_lines(compare_with_key(read_proposals(out), key))))
     if stop:
         _fail(stop)
 

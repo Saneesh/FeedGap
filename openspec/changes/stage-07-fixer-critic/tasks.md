@@ -80,7 +80,7 @@ runner labels (task 3.3).
   it, widening the runner label where it is checked or documented. Update the model-gateway spec
   delta first if the change reaches further. Verify: the tests pass, and every gateway, shopper and
   swarm test passes unchanged.
-- [ ] 3.4 First failing tests, with an in-memory span exporter: one CHAIN span per job with the
+- [x] 3.4 First failing tests, with an in-memory span exporter: one CHAIN span per job with the
   product, field, gap kind, merchant and outcome; one LLM span per call, with role, round and prompt
   ID, in order; the trace ID is on the job's result. Implement the spans. Verify: the tests pass,
   and the tracing tests pass unchanged.

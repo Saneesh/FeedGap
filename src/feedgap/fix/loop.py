@@ -12,7 +12,11 @@ workflow does:
 
 Each job ends with one outcome: `proposed`, `not_found`, `rejected` or `error`.
 
+Each job is one trace (tracing spec, "One trace per fix job"): a `fix_job` span (kind CHAIN) with a
+`model_call` span (kind LLM) for each Fixer or Critic call, labelled with its role and round.
+
 Libraries:
+- `opentelemetry` records the spans, with OpenInference attribute names that Phoenix reads.
 - `langgraph` builds and runs the graph: each node reads the job's state and returns the keys it
   changes, and conditional edges choose the next node from that state.
 - `langchain-core`'s `StructuredTool` turns `SubmitAnswer` and `SubmitVerdict` into tool schemas,
@@ -34,6 +38,10 @@ from langchain_core.tools import BaseTool, StructuredTool
 
 # langgraph's types reach pyright only partly: see `_graph`.
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
+from openinference.semconv.trace import OpenInferenceSpanKindValues, SpanAttributes
+from opentelemetry import trace
+from opentelemetry.context import Context
+from opentelemetry.trace import NoOpTracer, Span, Status, StatusCode, Tracer
 from pydantic import BaseModel
 
 from feedgap.catalog.product import Product
@@ -67,13 +75,15 @@ from feedgap.gateway.retry import RateLimited
 from feedgap.models.clients import chat_model_for
 from feedgap.packs.pack import CategoryPack
 from feedgap.packs.units import plain
-from feedgap.pricing.prices import PriceFile
+from feedgap.pricing.prices import ModelPrice, PriceFile
 from feedgap.prompts.loader import Prompt, load_prompt
-from feedgap.shop.agent import utc_now
+from feedgap.shop.agent import step_of, utc_now
 from feedgap.shop.run_context import RunContext
+from feedgap.telemetry.attributes import messages_attributes, step_attributes, to_json
 from feedgap.telemetry.fingerprints import tools_chars, tools_fingerprint
 
 MAX_ROUNDS = 2
+KIND = SpanAttributes.OPENINFERENCE_SPAN_KIND
 
 
 class Outcome(StrEnum):
@@ -137,6 +147,7 @@ class JobResult:
     claim: Claim | None
     rounds: tuple[Round, ...]
     error: str | None = None
+    trace_id: str | None = None
 
 
 def role_models(
@@ -174,13 +185,46 @@ def run_fix_job(
     prices: PriceFile | None = None,
     clock: Callable[[], datetime] = utc_now,
     timer: Callable[[], float] = time.perf_counter,
+    tracer: Tracer | None = None,
 ) -> JobResult:
     """Run one job through at most two rounds, and return how it ended.
 
     A failed call or the run's budget cap ends the job `error`. `RateLimited`, the provider's
-    daily limit, is raised to the caller, which stops the fix run.
+    daily limit, is raised to the caller, which stops the fix run. Without `tracer` no spans are
+    recorded, and the result has no trace ID.
     """
     run_id = str(uuid.uuid4())
+    spans = tracer or NoOpTracer()
+    request = f"{job.product_id} {job.field}"
+    with spans.start_as_current_span(
+        "fix_job",
+        attributes={
+            KIND: OpenInferenceSpanKindValues.CHAIN.value,
+            SpanAttributes.INPUT_VALUE: request,
+        },
+    ) as span:
+        result = _run(
+            job, product, pack, run_id, fixer, critic, gateway, prices, clock, timer, spans, span
+        )
+        _finish_span(span, result)
+    return result
+
+
+def _run(
+    job: FixJob,
+    product: Product,
+    pack: CategoryPack,
+    run_id: str,
+    fixer: RoleModel,
+    critic: RoleModel,
+    gateway: Gateway | None,
+    prices: PriceFile | None,
+    clock: Callable[[], datetime],
+    timer: Callable[[], float],
+    tracer: Tracer,
+    span: Span,
+) -> JobResult:
+    """The job inside its span: the graph, run from round 1."""
     answer_tool = _tool(SUBMIT_ANSWER, SubmitAnswer)
     verdict_tool = _tool(SUBMIT_VERDICT, SubmitVerdict)
     steps = _Steps(
@@ -200,6 +244,10 @@ def run_fix_job(
         prices=prices,
         clock=clock,
         timer=timer,
+        tracer=tracer,
+        # Given explicitly, so each call's span has the job's span as its parent whichever
+        # thread langgraph runs the node on.
+        parent=trace.set_span_in_context(span),
     )
     first = fixer_messages(fixer.prompt, pack.field(job.field), product)
     final: _State = _graph(steps).invoke(_initial_state(first))
@@ -212,7 +260,33 @@ def run_fix_job(
         claim=final["claim"],
         rounds=final["rounds"],
         error=final["error"],
+        trace_id=_trace_id(span),
     )
+
+
+def _finish_span(span: Span, result: JobResult) -> None:
+    """The job's outcome on its span, with the claim as its output when one is proposed."""
+    job = result.job
+    metadata = {
+        "run_id": result.run_id,
+        "merchant_id": job.merchant_id,
+        "product_id": job.product_id,
+        "field": job.field,
+        "gap_kind": job.gap_kind.value,
+        "outcome": result.outcome.value,
+    }
+    span.set_attribute(SpanAttributes.METADATA, to_json(metadata))
+    if result.claim is not None:
+        span.set_attribute(SpanAttributes.OUTPUT_VALUE, to_json(_answer_json(result.claim)))
+        span.set_attribute(SpanAttributes.OUTPUT_MIME_TYPE, "application/json")
+    if result.error is not None:
+        span.set_status(Status(StatusCode.ERROR, result.error))
+
+
+def _trace_id(span: Span) -> str | None:
+    """The trace's ID as 32 hex digits, as Phoenix shows it; None when nothing is recorded."""
+    context = span.get_span_context()
+    return format(context.trace_id, "032x") if context.is_valid else None
 
 
 class _State(TypedDict):
@@ -289,6 +363,8 @@ class _Steps:
     prices: PriceFile | None
     clock: Callable[[], datetime]
     timer: Callable[[], float]
+    tracer: Tracer
+    parent: Context
 
     def fix(self, state: _State) -> _Update:
         """Ask the Fixer; a not found answer ends the job, anything else goes to the check."""
@@ -377,25 +453,63 @@ class _Steps:
         """One model call through the gateway, timed and priced."""
         ref = caller.setup.ref
         price = self.prices.price_for(ref.provider, ref.model_id) if self.prices else None
+        attributes = {
+            KIND: OpenInferenceSpanKindValues.LLM.value,
+            SpanAttributes.LLM_MODEL_NAME: ref.model_id,
+            SpanAttributes.LLM_PROVIDER: ref.provider,
+            SpanAttributes.LLM_PROMPT_TEMPLATE_VERSION: caller.setup.prompt.id,
+            **messages_attributes(SpanAttributes.LLM_INPUT_MESSAGES, messages),
+        }
+        with self.tracer.start_as_current_span(
+            "model_call", context=self.parent, attributes=attributes
+        ) as span:
+            return self._traced_call(caller, messages, number, price, span)
+
+    def _traced_call(
+        self,
+        caller: _Caller,
+        messages: tuple[BaseMessage, ...],
+        number: int,
+        price: ModelPrice | None,
+        span: Span,
+    ) -> _Called:
+        ref = caller.setup.ref
         started = self.clock()
         before = self.timer()
         try:
             result = self.gateway.call(caller.bound(), messages, caller.context, price)
         except BudgetReached as exc:
-            raise _Failed(f"{exc} Raise FEEDGAP_RUN_BUDGET to allow more.") from exc
+            message = f"{exc} Raise FEEDGAP_RUN_BUDGET to allow more."
+            span.set_status(Status(StatusCode.ERROR, message))
+            raise _Failed(message) from exc
         except RateLimited:
             # A daily limit stops the whole fix run, not just this job: the job isn't written, so
             # running the command again redoes it (fix-loop spec, "A daily limit stops the run").
             raise
         except Exception as exc:
-            raise _Failed(f"{type(exc).__name__}: {exc}") from exc
+            message = f"{type(exc).__name__}: {exc}"
+            span.set_status(Status(StatusCode.ERROR, message))
+            raise _Failed(message) from exc
+        duration = self.timer() - before
+        step = step_of(result, started, duration)
+        span.set_attributes(messages_attributes(SpanAttributes.LLM_OUTPUT_MESSAGES, [result.reply]))
+        span.set_attributes(step_attributes(number, step))
+        metadata = {
+            "role": caller.role,
+            "round": number,
+            "prompt_id": caller.setup.prompt.id,
+            "attempts": result.attempts,
+            "rate_limit_wait_seconds": result.rate_limit_wait_seconds,
+            "cached": result.cached,
+        }
+        span.set_attribute(SpanAttributes.METADATA, to_json(metadata))
         record = CallRecord(
             role=caller.role,
             round=number,
             prompt_id=caller.setup.prompt.id,
             model=f"{ref.provider}:{ref.model_id}",
             started_at=started,
-            duration_seconds=self.timer() - before,
+            duration_seconds=duration,
             input_tokens=result.tokens.input,
             output_tokens=result.tokens.output,
             reasoning_tokens=result.tokens.reasoning,

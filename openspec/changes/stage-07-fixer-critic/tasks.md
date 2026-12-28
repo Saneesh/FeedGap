@@ -56,12 +56,12 @@ runner labels (task 3.3).
   unit, source and quote; a not found answer needs a reason. A scripted reply with missing or
   ill-typed arguments becomes a failed check whose reason is pydantic's message; a reply with no
   tool call becomes the same. Implement the answer parsing. Verify: the tests pass.
-- [ ] 2.4 First failing tests: the Critic's messages hold the field, the claim and the product's
+- [x] 2.4 First failing tests: the Critic's messages hold the field, the claim and the product's
   text, and none of the Fixer's reasoning (a test puts a marker in the Fixer's reply text and
   searches the Critic's messages). `submit_verdict` parses accept and reject with a reason; an
   unreadable verdict is a reject saying it couldn't be read. Implement `src/feedgap/fix/critic.py`.
   Verify: the tests pass.
-- [ ] 2.5 Checks: ruff format, ruff check, pyright, pytest. **Stop for review (checkpoint 1).**
+- [x] 2.5 Checks: ruff format, ruff check, pyright, pytest. **Stop for review (checkpoint 1).**
 
 ## 3. The loop
 

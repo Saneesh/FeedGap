@@ -77,7 +77,7 @@ def parse_answer(reply: AIMessage) -> Answer | Unreadable:
     try:
         answer = SubmitAnswer.model_validate(calls[0]["args"])
     except ValidationError as error:
-        return Unreadable(reason=f"Invalid {SUBMIT_ANSWER} arguments: {_describe(error)}.")
+        return Unreadable(reason=f"Invalid {SUBMIT_ANSWER} arguments: {describe_errors(error)}.")
     if not answer.found:
         return NotFound(reason=answer.reason or "")
     # The validator above has made sure these are set; the `or` only satisfies the type checker.
@@ -89,7 +89,7 @@ def parse_answer(reply: AIMessage) -> Answer | Unreadable:
     )
 
 
-def _describe(error: ValidationError) -> str:
+def describe_errors(error: ValidationError) -> str:
     """Each problem as `field: message`, or just the message for a rule over several fields."""
     parts: list[str] = []
     for detail in error.errors():

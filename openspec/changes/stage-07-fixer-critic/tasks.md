@@ -8,9 +8,9 @@ Stop for review at three checkpoints:
    run, answer-key comparison and report, all tried with fake models.
 3. After group 5: the live runs, the stage doc and the decisions.
 
-Live runs (group 5) start only after the stage 6 sweep has finished, since both share the free
-tier's 100 requests a day. Each live run needs the human's approval, with the model and caps stated
-first.
+Live runs (group 5) go before the stage 6 sweep has finished, by the human's choice (2026-12-28).
+Both share the free tier's 100 requests a day, so the sweep isn't resumed on a day the fix runs use.
+Each live run needs the human's approval, with the model and caps stated first.
 
 Every file written in this stage explains itself for a reader new to Python, and each new idea (the
 evidence check, the Critic's independence, the graph's rounds) states its purpose where it is first
@@ -117,7 +117,7 @@ runner labels (task 3.3).
 
 ## 5. Live runs and docs
 
-- [ ] 5.1 After the stage 6 sweep has finished, and with the human's approval (model and caps
+- [ ] 5.1 On a day the stage 6 sweep isn't resumed, and with the human's approval (model and caps
   stated): run `feedgap fix data/generated/feed.jsonl --limit 3 --answer-key
   data/generated/answer_key.json`. Verify: 3 jobs in the file, a trace per job, and the summary's
   counts. Report any `tool_use_failed` and propose, without making, a change for it.

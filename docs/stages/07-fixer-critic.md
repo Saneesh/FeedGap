@@ -2,8 +2,9 @@
 
 Git tag: `stage-07`. OpenSpec change: `stage-07-fixer-critic`.
 
-> **Draft.** The live runs (tasks 5.1 and 5.2) wait for the stage 6 sweep, because both share the
-> free tier's 100 requests a day. Sections marked _TODO (live)_ are filled in after them.
+> **Draft.** The live runs (tasks 5.1 and 5.2) take days that the stage 6 sweep isn't resumed,
+> because both share the free tier's 100 requests a day. Sections marked _TODO (live)_ are filled
+> in after them.
 
 ## What this stage adds
 

@@ -73,8 +73,9 @@ Fixer and the Critic, and both build on the loop this stage defines.
 - **No new dependency:** LangGraph is already used by the shopper workflow.
 - **Live use:** one full run on the default catalog is 32 jobs, at about 2 to 4 calls each: roughly
   70 to 130 requests, more than one free-tier day.
-  - **When:** live runs wait until the stage 6 sweep has finished, since both share the 100
-    requests a day.
+  - **When:** live runs go before the stage 6 sweep has finished, by the human's choice
+    (2026-12-28). Both share the 100 requests a day, so a day given to the fix runs delays the
+    sweep by a day but doesn't change its result.
   - **Approval:** each live run needs the human's approval, with the model and caps stated.
   - **Before then:** a small run (`--limit`) checks the loop end to end.
 - Stage 6 must be archived before this change is archived: the `model-gateway` delta builds on

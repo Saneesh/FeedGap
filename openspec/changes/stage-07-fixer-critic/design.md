@@ -282,8 +282,8 @@ price file. It states the free-tier requests and days, using `FEEDGAP_RATE_RPD` 
   doesn't use such forms. ABO listings may, and stage 9 measures this.
 - [The answer key only knows planted problems] → Gaps that weren't planted count as unkeyed rather
   than right or wrong.
-- [The quota is held by the stage 6 sweep] → Everything here is tested with fakes. The live run
-  waits for the sweep and needs approval.
+- [The quota is held by the stage 6 sweep] → Everything here is tested with fakes. The live runs
+  take days the sweep isn't resumed, by the human's choice, and each needs approval.
 
 ## Migration Plan
 

@@ -9,14 +9,15 @@ Each rule catches one way a model invents evidence (design.md, decision 3):
    to the Critic.
 
 Each rule returns None when the claim passes it, or the reason it fails, written for the Fixer to
-read in round 2.
+read in round 2. `check_claim` runs them all and keeps every reason, so one round can fix them all.
 """
 
 import re
+from dataclasses import dataclass
 from decimal import Decimal
 
 from feedgap.catalog.product import Product
-from feedgap.fix.claim import SOURCES, Claim
+from feedgap.fix.claim import SOURCES, Answer, Claim, NotFound
 from feedgap.packs.pack import CategoryPack, FieldSpec
 from feedgap.packs.units import convert, kind_of, plain
 from feedgap.scan.text_values import find_values
@@ -25,6 +26,32 @@ _SPACES = re.compile(r"\s+")
 # A whole number in the text: no digit or decimal point just before it, and the regex takes all its
 # digits, so `60` is never found inside `600` or `57.5`. A letter before it is fine (`W600`).
 _NUMBER = re.compile(r"(?<![\d.])\d+(?:\.\d+)?")
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """The check's result: no reasons means the claim passed."""
+
+    reasons: tuple[str, ...]
+
+    @property
+    def passed(self) -> bool:
+        return not self.reasons
+
+
+def check_claim(answer: Answer, product: Product, pack: CategoryPack, field: str) -> CheckResult:
+    """Run every rule on the Fixer's answer for `field`, keeping each failure's reason in rule
+    order. A not found answer has nothing to check, so it passes."""
+    if isinstance(answer, NotFound):
+        return CheckResult(reasons=())
+    spec = pack.field(field)
+    found = (
+        quote_reason(answer, product),
+        number_reason(answer),
+        unit_reason(answer, spec),
+        other_field_reason(answer, spec, pack),
+    )
+    return CheckResult(reasons=tuple(reason for reason in found if reason))
 
 
 def quote_reason(claim: Claim, product: Product) -> str | None:

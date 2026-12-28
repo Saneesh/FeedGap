@@ -188,7 +188,7 @@ chat model, sleeps for real, or opens a network connection.
     resume).
 
   Verify: the steps that need no chat model run as written.
-- [ ] 8.7 Add draft entries to `docs/decisions.md` for each design decision, each with the alternatives
+- [x] 8.7 Add draft entries to `docs/decisions.md` for each design decision, each with the alternatives
   considered. Verify: every decision in design.md has an entry.
 - [ ] 8.8 Run `uv run ruff format`, `uv run ruff check`, `uv run pyright`, `uv run pytest`, `uv run
   feedgap evals gate` and `openspec validate stage-06-evals --strict`, then summarise the stage and

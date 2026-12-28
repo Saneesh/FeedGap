@@ -846,3 +846,197 @@ One entry per real decision: what was chosen, what else was considered, and why.
 - **Why:** each is a server or container that the 8 GB machine can't spare, for one user on one
   provider. The mapping says what each piece would become, and the code keeps the same seams (one
   call point, one context, one writer).
+
+## Stage 6: Evals
+
+### A clean feed from the existing generator (draft)
+
+- **Chosen:** `feedgap data generate --clean` writes the synthetic catalog with no planted problems
+  into `data/generated/clean/`, from the same seed and count. Its answer key lists no problems, so
+  every product's true value is its feed value. The gate builds the same catalog in memory.
+- **Considered:** the planted feed, counting only runs whose products hide nothing; a hand-made
+  clean feed.
+- **Why:** on the planted feed a miss can be the feed's fault, which is what FeedGap measures. To
+  judge the shopper itself, the feed must hide nothing. Few planted-feed runs would qualify, and a
+  hand-made feed is a second dataset that no seed can rebuild.
+
+### What counts as a pass (draft)
+
+- **Chosen:** `right_pick`, or `right_no_pick` when nothing fits. `wrong_pick`, `missed` and
+  `not_judged` (an `error` run) fail, and the report counts the errors.
+- **Considered:** leaving `not_judged` out of the rate; partial credit for a pick that meets most
+  requirements.
+- **Why:** a shopper that errors hasn't helped the customer. Leaving errors out rewards a setup that
+  fails loudly. Requirements pass or fail (stage 4), so a partial grade would be invented.
+
+### Cost per completed mission (draft)
+
+- **Chosen:** a setup's total cost divided by its passing runs. Cached calls count at the cost they
+  had when first made.
+- **Considered:** cost per run; cost per call.
+- **Why:** this is the project's goal, the lowest cost that meets the bar. Cost per run rewards a
+  setup that gives up early and cheaply. Cost per call ignores the number of calls, which is what
+  effort and max steps change.
+
+### The interval is shown; the point estimate decides (draft)
+
+- **Chosen:** each pass rate is printed with its 95% Wilson interval (about 10 lines of math). A
+  setup clears the bar when its point estimate reaches the bar.
+- **Considered:** the interval's lower bound decides; a bootstrap interval.
+- **Why:** with 18 runs, 17 of 18 has an interval of 0.74 to 0.99. A lower-bound rule would need
+  35 or more runs per setup to clear 0.9, which is days of free quota for each one. The interval
+  stops the reader over-reading small differences. A bootstrap is more code and no better at
+  n = 18. Stage 12 revisits the rule.
+
+### The quality bar is a versioned file that the human writes (draft)
+
+- **Chosen:** `src/feedgap/evals/data/quality_bar.json` with `id`, `min_pass_rate`, `reason` and
+  `set_on`, written after the baseline. A new bar gets a new ID. `bar/v1` is 0.9, set on
+  2026-12-28 after the baseline passed 17 of 18.
+- **Considered:** the baseline minus a margin; a bar per persona.
+- **Why:** "the right level of quality" is a product decision, not something the code computes. A
+  file makes it reviewable in git, and the ID ties each choice to the bar it cleared. A bar from the
+  baseline moves whenever the shopper does. Per-persona bars are more knobs than the evidence
+  supports yet.
+
+### Reasoning effort, checked against a capabilities file (draft)
+
+- **Chosen:** `FEEDGAP_REASONING_EFFORT`, overridden by `shop --effort` and the sweep's cells,
+  sent as `ChatGroq(reasoning_effort=...)` and recorded in the cache key, the run and the span.
+  `src/feedgap/models/data/capabilities.json` lists each model's efforts, and a model without one
+  is refused before any call. An unset effort is recorded as "provider default".
+- **Considered:** sending the effort and letting the provider refuse it; the list in code.
+- **Why:** effort sets how many reasoning tokens a call spends, so it is the main cost lever for a
+  fixed model. A refusal from the provider would come mid-batch, on every call. A data file grows
+  without code changes.
+
+### The sweep is a swarm batch with two more dimensions (draft)
+
+- **Chosen:** the batch plan gains `efforts` and `max_steps`. `feedgap evals sweep` builds such a
+  plan over the clean feed and runs it as an ordinary batch: the same caps, threads, writer, dry run
+  and `feedgap swarm resume`. Older plans read them as `default` and 8.
+- **Considered:** one batch per setup; a separate sweep runner.
+- **Why:** the swarm already runs cells in parallel within a budget and across days. Nine batches
+  would mean nine IDs to resume, with elimination spanning them. A second runner would duplicate the
+  scheduling and resume.
+
+### The default grid, sized to the free tier (draft)
+
+- **Chosen:** the agent × efforts low, medium and high × max steps 4 and 8, plus the workflow ×
+  the same efforts: 9 setups, each over 3 personas × 6 core missions × 1 repeat.
+- **Considered:** 2 repeats per cell; max steps 2, 4, 6 and 8; sweeping models; adding the default
+  effort so the baseline is in the same batch.
+- **Why:** effort and step limit are the cost levers for a fixed model and prompt. 4 against 8
+  steps shows the step limit's effect, and the workflow tests whether a loop is needed at all. Two
+  repeats double a 6-day sweep. Models are stage 9. The default effort would add about a day; the
+  baseline's own batch stands beside the sweep instead.
+
+### Cheapest setups first, and elimination (draft)
+
+- **Chosen:** setups run in order of estimated cost per run, measured from the store where it can
+  be. With a bar `b`, a setup with `n` cells may fail `floor((1 − b) × n)` of them; past that, its
+  unrun cells are skipped and it is reported as eliminated. Resume recomputes this from saved runs.
+- **Considered:** the full grid with no elimination; stopping at the first setup that clears;
+  successive halving.
+- **Why:** 100 requests a day is the scarce resource, and a setup that can no longer clear the bar
+  would only spend it. Stopping at the first pass trusts the estimate too far: a dearer run can
+  still be cheaper per completed mission. Successive halving suits larger grids; at 18 cells the
+  bar's failure count decides early anyway.
+
+### The human chooses, and the file records it (draft)
+
+- **Chosen:** `feedgap evals report` recommends; only `feedgap evals choose` writes
+  `chosen_setup.json`, with the setup, scores, eval set, feed fingerprint, bar ID, batch and a cost
+  tolerance (10% by default).
+- **Considered:** the report writes the file; the choice in `.env`.
+- **Why:** the choice sets what CI enforces, so it should be a reviewed commit, not a side effect of
+  a report. `.env` isn't committed, so CI couldn't read it.
+
+### Recordings come from the response cache, in a JSON Lines file (draft)
+
+- **Chosen:** `feedgap evals record` reruns the chosen setup with the response cache, so every call
+  is a hit, and writes each call's key and reply to `recordings.jsonl`, sorted by key. A miss stops
+  it unless `--allow-live` is given (a paid run needing approval). A value shaped like an API key
+  is refused.
+- **Considered:** HTTP cassettes (`vcrpy`, `pytest-recording`); committing the SQLite cache.
+- **Why:** the cache already holds exactly the chosen setup's replies, so recording costs no quota,
+  and JSON Lines diffs cleanly. Cassettes are a new dependency, hold request headers where the key
+  lives, and replay below the gateway. The SQLite cache is binary and holds every reply ever made.
+
+### Replay is a gateway mode, keyed by the cache key (draft)
+
+- **Chosen:** `Gateway(replay=...)` computes the cache key as usual and answers from the
+  recordings, with no wait, no retry and today's prices. A missing key raises `Unrecorded`. The
+  gate's model is a placeholder that raises if called, so no key is read.
+- **Considered:** a scripted fake that returns replies in order; replay at the HTTP layer.
+- **Why:** the key covers everything the model reads, so a replayed run behaves as recorded until
+  FeedGap changes what the model sees, and then the gate says "out of date" instead of giving a
+  wrong score. A scripted fake would hand the next reply to a changed message.
+
+### What the gate checks, and how it alerts (draft)
+
+- **Chosen:** `feedgap evals gate` replays the chosen setup on the in-memory clean catalog, judges
+  the runs, and fails on an unrecorded call, a pass rate below the bar, or a cost per completed
+  mission above the chosen cost plus its tolerance. In GitHub Actions each failure is also an
+  `::error::` annotation. With no chosen setup it passes, saying there is nothing to check.
+- **Considered:** a warning instead of a failure; an absolute cost ceiling; a live eval in CI.
+- **Why:** warnings get ignored, and the roadmap asks for an alert. A fixed ceiling doesn't move
+  with the chosen setup. A live eval needs a key in CI, spends quota on every push, and varies
+  between runs. The gate catches FeedGap's own changes; model drift needs a scheduled live eval,
+  which is out of scope.
+
+### Run store format version 3 (draft)
+
+- **Chosen:** `runs` gains `reasoning_effort` and `max_steps`. Opening a version 2 file copies it to
+  `runs.sqlite.v2.bak` and adds the columns in one transaction.
+- **Considered:** reading both from the batch plan.
+- **Why:** the report groups by them, and single `feedgap shop` runs have no batch plan.
+
+### The daily request limit, for estimates only (draft)
+
+- **Chosen:** `FEEDGAP_RATE_RPD` (default 100) turns the dry run's requests into days. The limiter
+  doesn't enforce it; the provider's long `retry-after` already stops a batch as `rate_limited`.
+- **Considered:** enforcing it in the limiter.
+- **Why:** stage 5 showed this limit sets how long a batch takes, and its estimates were wrong for
+  lack of it. Enforcing it needs a count that survives across processes and days, for no gain over
+  the provider's own refusal.
+
+### One retry for a reply the provider couldn't parse (draft)
+
+- **Chosen:** an HTTP 400 with the code `output_parse_failed` is retried once, within the retry
+  limit; a second on the same call ends it. Other 400s still fail at once.
+- **Considered:** no retry; retrying it like a 5xx, up to 3 times; retrying in the shopper.
+- **Why:** it was the baseline's one failure: `gpt-oss-20b` wrote a tool call Groq couldn't parse,
+  and since the model's output varies, a second try often works. One retry costs at most one call
+  (about $0.0003) and still lets a model that keeps failing show in the pass rate. Three retries
+  spend more on a failure that may not pass, and a shopper-level retry would be needed in every
+  runner. The baseline was not rerun, so its failure stays recorded.
+
+### Where the code lives (draft)
+
+- **Chosen:** `src/feedgap/evals/` with one module per idea: `setups.py`, `scores.py`, `bar.py`,
+  `sweep.py`, `report.py`, `chosen.py`, `recording.py`, `replay.py`, `gate.py` and `command.py`.
+  The data files sit in `src/feedgap/evals/data/`, inside the package, so CI reads the committed
+  copies.
+- **Considered:** extending `shop/` or `swarm/`; data files under the top-level `data/`.
+- **Why:** each module can be read and tested alone, and the evals depend on the swarm and the
+  shopper, not the other way round. The top-level `data/` holds generated files that aren't
+  committed.
+
+### Production mapping for evals (draft)
+
+- **Chosen:** a table in the stage doc:
+
+  | FeedGap now | Production stand-in |
+  |---|---|
+  | Clean feed and eval set | A golden dataset of tasks with known answers |
+  | `quality_bar.json` | A quality SLO, reviewed like code |
+  | `evals sweep` with elimination | A config sweep with early stopping on an experiment platform |
+  | Cost per completed mission | Unit economics per successful task |
+  | `chosen_setup.json` | A pinned model and parameter config, deployed by review |
+  | Recordings and replay | A regression suite over recorded traces |
+  | `evals gate` in CI | A deploy gate on quality and cost |
+  | Not here | Scheduled live evals and online monitoring for model drift |
+- **Considered:** an eval platform (Braintrust, LangSmith datasets, promptfoo).
+- **Why:** each is a service or dependency for one user, and the gate must run in CI with no key.
+  The mapping says what each piece would become.

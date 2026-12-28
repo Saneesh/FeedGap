@@ -129,3 +129,49 @@ def prices(input_price: str = "0.075", output_price: str = "0.30") -> PriceFile:
         source="test",
         models={"groq:openai/gpt-oss-20b": price, "groq:critic-model": price},
     )
+
+
+class ListingFixer(BaseChatModel):
+    """A Fixer that proposes the width from `W565×H870×D600mm`, and answers not found otherwise."""
+
+    calls: list[str] = Field(default_factory=list)
+
+    @property
+    def _llm_type(self) -> str:
+        return "listing-fixer"
+
+    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "ListingFixer":
+        return self
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        request = str(messages[1].content)
+        self.calls.append(request.splitlines()[0])
+        stated = "Field: width" in request and "W565×H870×D600mm" in request
+        reply = answer(GOOD if stated else NOT_FOUND)
+        return ChatResult(generations=[ChatGeneration(message=reply)])
+
+
+class AcceptingCritic(BaseChatModel):
+    """A Critic that accepts every claim."""
+
+    @property
+    def _llm_type(self) -> str:
+        return "accepting-critic"
+
+    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "AcceptingCritic":
+        return self
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        return ChatResult(generations=[ChatGeneration(message=verdict(True, "Stated."))])

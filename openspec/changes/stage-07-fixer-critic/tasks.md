@@ -92,7 +92,7 @@ runner labels (task 3.3).
   role, prompt ID, model, tokens, cost, latency and cached. Reading the file back gives the done
   jobs. An unreadable line stops with its line number. Implement `src/feedgap/fix/proposals.py`.
   Verify: the tests pass.
-- [ ] 4.2 First failing tests, with Typer's runner and a fake gateway: `feedgap fix FEED` writes
+- [x] 4.2 First failing tests, with Typer's runner and a fake gateway: `feedgap fix FEED` writes
   the file (default `data/fixes/proposals.jsonl`, or `--out`) and prints each outcome's count and
   the total cost. `--limit 3` runs 3 jobs. A second run skips the done jobs and says how many. A
   feed with two merchants is refused before any call. Implement `src/feedgap/fix/command.py` and

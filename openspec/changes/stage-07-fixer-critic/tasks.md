@@ -87,7 +87,7 @@ runner labels (task 3.3).
 
 ## 4. The proposals file and `feedgap fix`
 
-- [ ] 4.1 First failing tests: a finished job is appended as one line with `format_version: 1`,
+- [x] 4.1 First failing tests: a finished job is appended as one line with `format_version: 1`,
   the job, outcome, trace and run IDs, the evidence when proposed, and every round's calls with
   role, prompt ID, model, tokens, cost, latency and cached. Reading the file back gives the done
   jobs. An unreadable line stops with its line number. Implement `src/feedgap/fix/proposals.py`.

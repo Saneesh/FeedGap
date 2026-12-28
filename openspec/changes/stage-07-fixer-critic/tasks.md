@@ -111,7 +111,7 @@ runner labels (task 3.3).
 - [x] 4.6 First failing tests: `feedgap fix --report FILE` prints the outcome counts, and the calls,
   tokens and cost by role, by prompt ID and by gap kind, with no model call. Implement it. Verify:
   the tests pass.
-- [ ] 4.7 Try it with no model: run `feedgap fix data/generated/feed.jsonl --dry-run` and save its
+- [x] 4.7 Try it with no model: run `feedgap fix data/generated/feed.jsonl --dry-run` and save its
   output in the scratchpad. Run ruff format, ruff check, pyright and pytest. **Stop for review
   (checkpoint 2).**
 

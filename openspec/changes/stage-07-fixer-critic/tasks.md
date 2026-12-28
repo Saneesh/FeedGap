@@ -43,7 +43,7 @@ runner labels (task 3.3).
 
 ## 2. Prompts, the Fixer and the Critic, without a model
 
-- [ ] 2.1 First failing tests: `fixer/v1` and `critic/v1` load through the prompt loader, each with
+- [x] 2.1 First failing tests: `fixer/v1` and `critic/v1` load through the prompt loader, each with
   its ID on the first line. `fixer/v1` says to answer not found rather than guess and to quote
   exactly; `critic/v1` says to judge only the quote and the text. Write both prompt files. Verify:
   the tests pass, and every prompt-files test passes unchanged.

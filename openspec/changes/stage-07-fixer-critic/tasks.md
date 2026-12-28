@@ -65,7 +65,7 @@ runner labels (task 3.3).
 
 ## 3. The loop
 
-- [ ] 3.1 First failing tests, with scripted fake models: accepted in round 1 → `proposed` after 2
+- [x] 3.1 First failing tests, with scripted fake models: accepted in round 1 → `proposed` after 2
   calls; not found in round 1 → `not_found` after 1 call; check fails in round 1, then round 2 is
   accepted → `proposed` after 3 calls, with round 2's messages holding the reason; the Critic
   rejects twice → `rejected` after 4 calls; not found in round 2 → `not_found`. Implement the

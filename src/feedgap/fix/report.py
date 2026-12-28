@@ -7,12 +7,14 @@ number happens to be right (design.md, decision 11). These are counts, not a bar
 them into rates and sets one.
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
-from feedgap.fix.proposals import ProposalLine
+from feedgap.fix.loop import Outcome
+from feedgap.fix.proposals import CallLine, ProposalLine
 from feedgap.packs.units import UnitError, convert, plain
+from feedgap.pricing.cost import decimal_text, total_cost
 from feedgap.synth.answer_key import AnswerKey, KeyEntry
 
 TEXT_SOURCES = ("title", "bullets", "description")
@@ -85,3 +87,53 @@ def _proposal_problem(line: ProposalLine, entry: KeyEntry) -> str | None:
 
 def _in_text(entry: KeyEntry) -> bool:
     return any(source in TEXT_SOURCES for source in entry.sources)
+
+
+def cost_report(lines: Iterable[ProposalLine]) -> list[str]:
+    """The outcomes, and the calls, tokens and cost by role, by prompt and by gap kind.
+
+    It reads only the proposals file, so it answers "what did the Critic cost?" or "which gaps
+    are expensive?" after a run, with no model call.
+    """
+    jobs = tuple(lines)
+    counts = {outcome.value: 0 for outcome in Outcome}
+    for job in jobs:
+        counts[job.outcome] = counts.get(job.outcome, 0) + 1
+    calls = [(job, call) for job in jobs for each in job.rounds for call in each.calls]
+    report = [
+        f"Jobs:     {len(jobs)}",
+        "Outcomes: " + ", ".join(f"{name} {count}" for name, count in counts.items()),
+        "",
+    ]
+    groups: tuple[tuple[str, Callable[[ProposalLine, CallLine], str]], ...] = (
+        ("By role", lambda job, call: call.role),
+        ("By prompt", lambda job, call: call.prompt_id),
+        ("By gap kind", lambda job, call: job.gap_kind),
+    )
+    for index, (title, key_of) in enumerate(groups):
+        header = f"{title:<14}calls  input  output  reasoning  cost" if index == 0 else title
+        report.append(header)
+        grouped: dict[str, list[CallLine]] = {}
+        for job, call in calls:
+            grouped.setdefault(key_of(job, call), []).append(call)
+        report += [_row(f"  {name}", grouped[name]) for name in sorted(grouped)]
+    report.append(_row("Total", [call for _, call in calls]))
+    return report
+
+
+def _row(label: str, calls: list[CallLine]) -> str:
+    cost = total_cost(call.cost for call in calls)
+    return (
+        f"{label:<14}{len(calls):>5}  {_sum(c.input_tokens for c in calls):>5}  "
+        f"{_sum(c.output_tokens for c in calls):>6}  "
+        f"{_sum(c.reasoning_tokens for c in calls):>9}  "
+        f"{'$' + decimal_text(cost) if cost is not None else 'unknown'}"
+    )
+
+
+def _sum(counts: Iterable[int | None]) -> str:
+    """The total, or a dash when any count wasn't reported: a partial sum would mislead."""
+    known = list(counts)
+    if not known or any(count is None for count in known):
+        return "-"
+    return str(sum(count for count in known if count is not None))

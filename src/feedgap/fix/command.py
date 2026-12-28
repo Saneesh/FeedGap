@@ -38,7 +38,7 @@ from feedgap.fix.proposals import (
     done_jobs,
     read_proposals,
 )
-from feedgap.fix.report import compare_with_key, key_lines
+from feedgap.fix.report import compare_with_key, cost_report, key_lines
 from feedgap.gateway.budget import most_call_cost
 from feedgap.gateway.build import build_gateway
 from feedgap.gateway.retry import RateLimited
@@ -56,7 +56,9 @@ from feedgap.telemetry.tracing import setup_tracing
 
 
 def fix(
-    feed: Annotated[Path, typer.Argument(help="The JSON Lines feed to find missing values for.")],
+    feed: Annotated[
+        Path | None, typer.Argument(help="The JSON Lines feed to find missing values for.")
+    ] = None,
     out: Annotated[
         Path, typer.Option(help="The proposals file, appended to and resumed from.")
     ] = DEFAULT_PROPOSALS,
@@ -70,8 +72,20 @@ def fix(
     dry_run: Annotated[
         bool, typer.Option(help="List the jobs and estimate calls and cost; call no model.")
     ] = False,
+    report: Annotated[
+        Path | None,
+        typer.Option(help="Print the outcomes and costs of a proposals file; call no model."),
+    ] = None,
 ) -> None:
     """Propose each missing value from the listing's text. Calls the fixer and critic models."""
+    if report is not None:
+        try:
+            typer.echo("\n".join(cost_report(read_proposals(report))))
+        except ProposalsError as error:
+            _fail(str(error))
+        return
+    if feed is None:
+        _fail("Give a feed to fix, or --report with a proposals file.")
     if not feed.is_file():
         _fail(f"There is no feed at {feed}. Run `feedgap data generate` to make one.")
     packs = load_packs()

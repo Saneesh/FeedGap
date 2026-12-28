@@ -108,7 +108,7 @@ runner labels (task 3.3).
   not found and unkeyed. A proposal for a `missing_image` problem counts as wrong and is listed; a
   correct value in `mm` for a `cm` field counts as right. Implement it in
   `src/feedgap/fix/report.py`. Verify: the tests pass.
-- [ ] 4.6 First failing tests: `feedgap fix --report FILE` prints the outcome counts, and the calls,
+- [x] 4.6 First failing tests: `feedgap fix --report FILE` prints the outcome counts, and the calls,
   tokens and cost by role, by prompt ID and by gap kind, with no model call. Implement it. Verify:
   the tests pass.
 - [ ] 4.7 Try it with no model: run `feedgap fix data/generated/feed.jsonl --dry-run` and save its

@@ -25,6 +25,7 @@ from feedgap.fix.proposals import (
     read_proposals,
 )
 from feedgap.gateway.build import build_gateway
+from feedgap.gateway.retry import RateLimited
 from feedgap.gateway.settings import GatewaySettings, load_gateway_settings
 from feedgap.models.clients import chat_model_for
 from feedgap.packs.pack import load_packs
@@ -70,29 +71,60 @@ def fix(
     todo = waiting[:limit] if limit else waiting
     prices = load_shipped_prices()
     typer.echo("\n".join(_header(len(todo), len(done), out, fixer, critic, gateway_settings)))
+    # The run's cap can only be kept when every call's cost is known.
+    priced = all(prices.price_for(role.ref.provider, role.ref.model_id) for role in (fixer, critic))
     tracing = setup_tracing(telemetry_settings)
     results: list[JobResult] = []
+    stop: str | None = None
     try:
         gateway = build_gateway(gateway_settings)
         tracer = tracing.provider.get_tracer("feedgap")
+        spent = Decimal(0)
         for number, job in enumerate(todo, start=1):
-            result = run_fix_job(
-                job,
-                by_id[job.product_id],
-                packs[by_id[job.product_id].category],
-                fixer=fixer,
-                critic=critic,
-                gateway=gateway,
-                prices=prices,
-                tracer=tracer,
-            )
+            stop = _cap_stop(spent, gateway_settings) if priced else None
+            if stop:
+                break
+            product = by_id[job.product_id]
+            try:
+                result = run_fix_job(
+                    job,
+                    product,
+                    packs[product.category],
+                    fixer=fixer,
+                    critic=critic,
+                    gateway=gateway,
+                    prices=prices,
+                    tracer=tracer,
+                )
+            except RateLimited as limited:
+                # The job in progress isn't written, so running again redoes it.
+                stop = f"{limited}\nFinish it later with: feedgap fix {feed} --out {out}"
+                break
             append_result(out, result)
             results.append(result)
+            spent += _cost(result) or Decimal(0)
             typer.echo(f"[{number}/{len(todo)}] {_job_line(result)}")
     finally:
         # Send the spans still queued, waiting at most a few seconds, even if a job raised.
         tracing.close()
     typer.echo("\n".join(_summary(results, out)))
+    if stop:
+        _fail(stop)
+
+
+def _cap_stop(spent: Decimal, settings: GatewaySettings) -> str | None:
+    """Why the next job may not start: it could take the run past its cap. None when it may.
+
+    A job may cost up to the job cap, so it starts only when that still fits, as a swarm cell
+    does: the run never passes its cap, and no job is cut off part way.
+    """
+    if spent + settings.run_budget <= settings.batch_budget:
+        return None
+    return (
+        f"The run cap of ${settings.batch_budget} is reached: ${decimal_text(spent)} spent, and "
+        f"the next job may cost up to ${settings.run_budget}. Raise FEEDGAP_BATCH_BUDGET to run "
+        "the rest."
+    )
 
 
 def _header(

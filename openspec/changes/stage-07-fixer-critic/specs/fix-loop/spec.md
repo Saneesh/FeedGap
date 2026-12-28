@@ -64,13 +64,15 @@ number.
 - **THEN** it skips 10 jobs and runs the other 22
 
 ### Requirement: Budgets
-Each job SHALL be a run for the gateway's budget, kept within `FEEDGAP_RUN_BUDGET`. The whole fix
-run SHALL be kept within `FEEDGAP_BATCH_BUDGET`. When the run's cap is reached, no new job SHALL
-start, and the summary SHALL say so.
+Each job SHALL be a run for the gateway's budget, kept within `FEEDGAP_RUN_BUDGET`. A job SHALL
+start only when the fix run's cost so far plus `FEEDGAP_RUN_BUDGET` is within
+`FEEDGAP_BATCH_BUDGET`, so the whole run stays within it. Otherwise no further job SHALL start, and
+the command SHALL say the cap was reached and exit non-zero. With an unpriced model, neither cap
+applies.
 
 #### Scenario: The run's cap is reached
-- **WHEN** the run's cost so far plus a job's next call could pass `FEEDGAP_BATCH_BUDGET`
-- **THEN** that job ends `error` naming the cap, and no later job starts
+- **WHEN** the run has spent $0.49, the job cap is $0.02 and the run cap is $0.50
+- **THEN** no further job starts, and the message names `FEEDGAP_BATCH_BUDGET`
 
 ### Requirement: The fix command
 `feedgap fix <feed>` SHALL make the jobs, run them, write the proposals file (default

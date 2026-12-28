@@ -97,10 +97,10 @@ runner labels (task 3.3).
   the total cost. `--limit 3` runs 3 jobs. A second run skips the done jobs and says how many. A
   feed with two merchants is refused before any call. Implement `src/feedgap/fix/command.py` and
   the CLI entry. Verify: the tests pass.
-- [ ] 4.3 First failing tests: a daily rate limit during job 12 leaves 11 jobs in the file, starts
-  no later job and prints the command to run again; a batch cap that would be passed ends that job
-  `error` naming `FEEDGAP_BATCH_BUDGET` and starts no later job. Implement both stops. Verify: the
-  tests pass.
+- [x] 4.3 First failing tests: a daily rate limit during job 12 leaves 11 jobs in the file, starts
+  no later job and prints the command to run again; a job whose full cap would take the run past
+  `FEEDGAP_BATCH_BUDGET` doesn't start, nor does any later job, and the message names the setting.
+  Implement both stops. Verify: the tests pass.
 - [ ] 4.4 First failing tests: `--dry-run` on the default catalog lists 32 jobs and at most 128
   calls, estimates the cost and the free-tier days, makes no model call and writes no file.
   Implement it. Verify: the tests pass.

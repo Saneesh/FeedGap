@@ -204,12 +204,14 @@ Resume matches on (merchant, product, field) and skips those jobs.
 
 Each job gets a run ID and a `RunContext` with runner `fixer` or `critic`, no persona, no batch and
 the feed's merchant. The gateway's per-run budget (`FEEDGAP_RUN_BUDGET`, default $0.02) caps each
-job. One `BatchBudget` over the whole fix run caps it at `FEEDGAP_BATCH_BUDGET` (default $0.50),
-the same mechanism the swarm uses. A daily rate limit stops the run, and resume finishes it.
+job. The whole fix run is capped at `FEEDGAP_BATCH_BUDGET` (default $0.50) by the swarm's rule: a
+job starts only when the spending so far plus one job's cap still fits, so no job is cut off part
+way and the run can't pass its cap. A daily rate limit stops the run, and resume finishes it.
 
 - **Why:** one at a time keeps the code simple and the order deterministic. The rate limit, not the
   concurrency, decides how long a run takes on the free tier.
-- **Alternatives:** the swarm scheduler with workers (faster on a paid plan, more code to test now).
+- **Alternatives:** the swarm scheduler with workers (faster on a paid plan, more code to test now);
+  a batch cap checked before each call, which would end the job in progress `error` half done.
 
 ### 10. No reasoning effort, and models by role
 

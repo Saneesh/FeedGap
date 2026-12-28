@@ -21,6 +21,7 @@ from feedgap.fix.critic import CRITIC_PROMPT_ID
 from feedgap.fix.fixer import FIXER_PROMPT_ID
 from feedgap.fix.jobs import FixJob
 from feedgap.fix.loop import RoleModel
+from feedgap.gateway.retry import RateLimited
 from feedgap.pricing.prices import ModelPrice, PriceFile
 from feedgap.prompts.loader import load_prompt
 from feedgap.scan.gaps import GapKind
@@ -132,9 +133,13 @@ def prices(input_price: str = "0.075", output_price: str = "0.30") -> PriceFile:
 
 
 class ListingFixer(BaseChatModel):
-    """A Fixer that proposes the width from `W565×H870×D600mm`, and answers not found otherwise."""
+    """A Fixer that proposes the width from `W565×H870×D600mm`, and answers not found otherwise.
+
+    With `limited_at`, that call (counting from 1) fails as the provider's daily limit.
+    """
 
     calls: list[str] = Field(default_factory=list)
+    limited_at: int | None = None
 
     @property
     def _llm_type(self) -> str:
@@ -152,6 +157,8 @@ class ListingFixer(BaseChatModel):
     ) -> ChatResult:
         request = str(messages[1].content)
         self.calls.append(request.splitlines()[0])
+        if self.limited_at == len(self.calls):
+            raise RateLimited(864, "429 Too Many Requests")
         stated = "Field: width" in request and "W565×H870×D600mm" in request
         reply = answer(GOOD if stated else NOT_FOUND)
         return ChatResult(generations=[ChatGeneration(message=reply)])

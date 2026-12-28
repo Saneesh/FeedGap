@@ -68,3 +68,30 @@ def test_jobs_that_fit_the_run_cap_all_run(monkeypatch: pytest.MonkeyPatch, fix_
 
     assert result.exit_code == 0, result.output
     assert len(read_proposals(OUT)) == 3
+
+
+def test_a_daily_limit_on_the_first_call_says_nothing_was_spent_or_written(
+    monkeypatch: pytest.MonkeyPatch, fix_feed: Path
+) -> None:
+    # The live run on 2026-12-28 hit the limit on its first call and printed "Cost: unknown" and
+    # "Written: <file>", though nothing was spent and no file was created.
+    monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "groq:openai/gpt-oss-20b")
+    use(monkeypatch, ListingFixer(limited_at=1))
+
+    result = runner.invoke(cli.app, ["fix", str(fix_feed)])
+
+    assert result.exit_code == 1
+    assert not OUT.exists()
+    assert "Cost:     $0\n" in result.output
+    assert "Written:  nothing, no job finished\n" in result.output
+    assert f"Written:  {OUT}" not in result.output
+
+
+def test_a_run_that_finished_jobs_still_names_the_file(
+    monkeypatch: pytest.MonkeyPatch, fix_feed: Path
+) -> None:
+    use(monkeypatch, ListingFixer(limited_at=2))
+
+    result = runner.invoke(cli.app, ["fix", str(fix_feed)])
+
+    assert f"Written:  {OUT}\n" in result.output

@@ -281,17 +281,22 @@ def _summary(results: list[JobResult], out: Path) -> list[str]:
     for result in results:
         counts[result.outcome] += 1
     outcomes = ", ".join(f"{outcome.value} {count}" for outcome, count in counts.items())
-    cost = total_cost(_cost(result) for result in results) if results else None
+    # No finished job means nothing was spent or written: say so, rather than "unknown" and a
+    # file name that may not exist (seen when a daily limit stopped the very first call).
+    cost = total_cost(_cost(result) for result in results) if results else Decimal(0)
     return [
         f"Outcomes: {outcomes}",
         f"Cost:     {'$' + decimal_text(cost) if cost is not None else 'unknown'}",
-        f"Written:  {out}",
+        f"Written:  {out}" if results else "Written:  nothing, no job finished",
     ]
 
 
 def _cost(result: JobResult) -> Decimal | None:
-    """What the job's calls cost; None when any call's cost isn't known (an unpriced model)."""
-    return total_cost(call.cost for each in result.rounds for call in each.calls)
+    """What the job's calls cost; None when any call's cost isn't known (an unpriced model).
+
+    A job that ended before its first call cost nothing, so it is $0, not unknown."""
+    calls = [call for each in result.rounds for call in each.calls]
+    return total_cost(call.cost for call in calls) if calls else Decimal(0)
 
 
 def _model(role: RoleModel) -> str:

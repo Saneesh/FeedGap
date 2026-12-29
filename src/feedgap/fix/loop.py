@@ -183,6 +183,7 @@ class JobResult:
     image: str | None = None
     transcript: str | None = None
     reason: str | None = None
+    image_job: bool = False
 
 
 def role_models(
@@ -318,6 +319,7 @@ def _run(
         trace_id=start.trace_id,
         image=steps.image.image.name if steps.image else None,
         transcript=transcript.text if transcript else None,
+        image_job=image is not None,
     )
 
 
@@ -348,6 +350,7 @@ class _Start:
             trace_id=self.trace_id,
             image=image,
             reason=reason,
+            image_job=True,
         )
 
 
@@ -405,6 +408,11 @@ def _finish_span(span: Span, result: JobResult) -> None:
         "gap_kind": job.gap_kind.value,
         "outcome": result.outcome.value,
     }
+    if result.image_job:
+        # Text jobs keep stage 7's metadata as it was; image jobs say so, and name their image.
+        metadata["pass"] = "image"
+        if result.image is not None:
+            metadata["image"] = result.image
     span.set_attribute(SpanAttributes.METADATA, to_json(metadata))
     if result.claim is not None:
         span.set_attribute(SpanAttributes.OUTPUT_VALUE, to_json(_answer_json(result.claim)))

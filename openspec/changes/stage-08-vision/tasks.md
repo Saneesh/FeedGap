@@ -82,7 +82,7 @@ pinned for text-only calls (task 1.4).
   or an empty transcript ends `not_found` with no Fixer call; a failed transcription ends `error`; a
   text claim in an image job still goes to the stage 7 Critic. Implement it in `fix/loop.py`.
   Verify: the tests pass, and every stage 7 loop test passes unchanged.
-- [ ] 3.2 First failing tests: an image job's trace has its transcription as the first LLM span, role
+- [x] 3.2 First failing tests: an image job's trace has its transcription as the first LLM span, role
   `vision`, prompt `transcriber/v1`, then the stage 7 spans; a second job on the same image records
   its transcription as cached. Implement it. Verify: the tests pass, with spans checked in memory.
 - [ ] 3.3 First failing tests: new lines are format version 2 with `pass`; an image line holds the

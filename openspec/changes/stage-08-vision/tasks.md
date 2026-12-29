@@ -26,7 +26,7 @@ pinned for text-only calls (task 1.4).
   file doesn't list, reads none. Add the fields to the model in `models/clients.py` and the Qwen
   entry, with its source and check date, to `capabilities.json`. Verify: the tests pass, and every
   stage 6 effort test passes unchanged.
-- [ ] 1.2 First failing tests: building the `vision` role's client on `groq:openai/gpt-oss-20b`
+- [x] 1.2 First failing tests: building the `vision` role's client on `groq:openai/gpt-oss-20b`
   fails with a message naming `vision`, the model, `FEEDGAP_MODEL_VISION` and
   `groq:qwen/qwen3.8-27b`; on Qwen it builds, with no network. Other roles are unchecked. Implement
   the check in `chat_model_for`. Verify: the tests pass.

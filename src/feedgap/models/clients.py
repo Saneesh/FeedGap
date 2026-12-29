@@ -116,11 +116,13 @@ def chat_model_for(role: Role, settings: Settings) -> BaseChatModel:
     """The chat model the role should use, ready to bind tools to.
 
     Building it sends no request. Raises `ConfigError` when the role's provider has no client yet,
-    or when a reasoning effort is set for a model that doesn't accept it. A provider would refuse
-    such a call with a 400 on every call of a batch; checked here, it fails before the first.
+    when a reasoning effort is set for a model that doesn't accept it, or when the `vision` role's
+    model reads no images. A provider would refuse such a call on every call of a batch; checked
+    here, it fails before the first.
     """
     model = settings.models[role]
     check_reasoning_effort(model, settings.reasoning_effort)
+    check_role_capabilities(role, model)
     if model.provider == "groq":
         return _groq(model, settings)
     package = _PACKAGE_FOR_PROVIDER.get(model.provider, f"a LangChain package for {model.provider}")
@@ -142,6 +144,29 @@ def _groq(model: ModelRef, settings: Settings) -> ChatGroq:
         max_tokens=MAX_OUTPUT_TOKENS,
         # None sends no effort, so the provider's default applies.
         reasoning_effort=settings.reasoning_effort,
+    )
+
+
+# The environment variable that sets the vision role's model, named in its error message.
+VISION_SETTING = "FEEDGAP_MODEL_VISION"
+
+
+def check_role_capabilities(role: Role, model: ModelRef) -> None:
+    """Raise `ConfigError` when `role` needs something `model` can't do.
+
+    Only the `vision` role needs a capability today: its model must read images. Every other role
+    takes text, which every chat model reads.
+    """
+    if role is not Role.VISION:
+        return
+    capabilities = load_capabilities()
+    if capabilities.reads_images(model):
+        return
+    name = f"{model.provider}:{model.model_id}"
+    readers = ", ".join(capabilities.vision_models()) or "none listed"
+    raise ConfigError(
+        f"The {role.value!r} role's model {name} doesn't read images. "
+        f"Set {VISION_SETTING} to a model that does, such as: {readers}."
     )
 
 

@@ -166,3 +166,55 @@ def test_every_model_in_the_capabilities_file_has_a_price() -> None:
 
     for model in load_capabilities().models:
         assert model in priced, model
+
+
+# The vision role (stage 8). Its model must read images, by the capabilities file, or building its
+# client fails before any call, naming the setting to change.
+
+
+def test_vision_on_the_default_model_fails_naming_the_setting_and_a_vision_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = settings_with(
+        monkeypatch, FEEDGAP_DEFAULT_MODEL="groq:openai/gpt-oss-20b", GROQ_API_KEY=GROQ_KEY
+    )
+
+    with pytest.raises(ConfigError) as excinfo:
+        chat_model_for(Role.VISION, settings)
+
+    message = str(excinfo.value)
+    assert "vision" in message
+    assert "groq:openai/gpt-oss-20b" in message
+    assert "FEEDGAP_MODEL_VISION" in message
+    assert "groq:qwen/qwen3.8-27b" in message
+
+
+def test_vision_on_qwen_builds_with_no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = settings_with(
+        monkeypatch,
+        FEEDGAP_DEFAULT_MODEL="groq:openai/gpt-oss-20b",
+        FEEDGAP_MODEL_VISION="groq:qwen/qwen3.8-27b",
+        GROQ_API_KEY=GROQ_KEY,
+    )
+
+    def refuse_connection(*args: Any, **kwargs: Any) -> socket.socket:
+        raise AssertionError("building a client must not open a network connection")
+
+    monkeypatch.setattr(socket, "socket", refuse_connection)
+    monkeypatch.setattr(socket, "create_connection", refuse_connection)
+
+    client = chat_model_for(Role.VISION, settings)
+
+    assert isinstance(client, ChatGroq)
+    assert client.model_name == "qwen/qwen3.8-27b"
+
+
+@pytest.mark.parametrize("role", [Role.PERSONA, Role.FIXER, Role.CRITIC, Role.GUARD])
+def test_other_roles_are_not_checked_for_images(
+    monkeypatch: pytest.MonkeyPatch, role: Role
+) -> None:
+    settings = settings_with(
+        monkeypatch, FEEDGAP_DEFAULT_MODEL="groq:openai/gpt-oss-20b", GROQ_API_KEY=GROQ_KEY
+    )
+
+    assert isinstance(chat_model_for(role, settings), ChatGroq)

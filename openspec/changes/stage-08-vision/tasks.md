@@ -46,7 +46,7 @@ pinned for text-only calls (task 1.4).
 
 ## 2. Prompts, the transcription, the image Fixer and the image Critic, without a model
 
-- [ ] 2.1 First failing tests: `transcriber/v1`, `image_critic/v1` and `fixer/v2` load through the
+- [x] 2.1 First failing tests: `transcriber/v1`, `image_critic/v1` and `fixer/v2` load through the
   prompt loader. `transcriber/v1` asks for the image's text as written, one line per table row, and
   names no field; `image_critic/v1` says to judge only against the image; `fixer/v2` says what
   `fixer/v1` says and adds the `image` source. Write the three files. Verify: the tests pass, and

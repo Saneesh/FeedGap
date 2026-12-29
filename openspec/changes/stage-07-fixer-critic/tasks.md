@@ -125,7 +125,7 @@ runner labels (task 3.3).
   the daily limit stops it. Verify: every job is in the file, and the summary and the `--report`
   output are saved in the scratchpad. Report the wrong proposals one by one, without changing the
   prompts.
-- [ ] 5.3 Write `docs/stages/07-fixer-critic.md`: what the stage adds and why the problem needs
+- [x] 5.3 Write `docs/stages/07-fixer-critic.md`: what the stage adds and why the problem needs
   each piece, the flow (Mermaid), the evidence rules, the live results, the production mapping, Try
   it, Left out on purpose, and an exercise.
 - [ ] 5.4 Add a "Stage 7: Fixer and Critic" section to `docs/decisions.md`, one entry for each

@@ -2,10 +2,6 @@
 
 Git tag: `stage-07`. OpenSpec change: `stage-07-fixer-critic`.
 
-> **Draft.** The live runs (tasks 5.1 and 5.2) take days that the stage 6 sweep isn't resumed,
-> because both share the free tier's 100 requests a day. Sections marked _TODO (live)_ are filled
-> in after them.
-
 ## What this stage adds
 
 - **Fix jobs:** `fix/jobs.py` turns each gap from the stage 1 scan (`missing`, `invalid_unit`,
@@ -104,10 +100,85 @@ doesn't state it.
 
 ## Results
 
-_TODO (live): task 5.1, three jobs: the summary, one job's trace, and any `tool_use_failed`._
+All 32 jobs ran live on 2026-12-29 with `groq:openai/gpt-oss-20b` for both roles, prompts
+`fixer/v1` and `critic/v1`, on the free tier. They ran before the stage 6 sweep finished, on a day it
+wasn't resumed. The first 3 jobs ran on their own first (`--limit 3`) to check the loop end to end.
 
-_TODO (live): task 5.2, all 32 jobs: the answer-key counts, the `--report` table by role, prompt and
-gap kind, the total cost against the dry run's $0.0698 ceiling, and each wrong proposal._
+### What happened
+
+| Outcome | Jobs | What it means |
+|---|---|---|
+| `proposed` | 4 | A quote that passed the check, accepted by the Critic |
+| `not_found` | 24 | The Fixer said the text doesn't state it, in round 1 |
+| `rejected` | 4 | Refused by the evidence check in both rounds |
+| `error` | 0 | No failed call, and no `tool_use_failed` |
+
+Against the answer key:
+
+```
+Answer key: right 4, wrong 0, missed 4, right not found 24, unkeyed 0, not judged 0
+```
+
+- **No invented values.** All 24 jobs whose value is only in the image or nowhere ended
+  `not_found`, each with the reason "No part of the text states the …". This is the result the
+  stage is built for: a wrong proposal is worse than none.
+- **The 4 proposals are right**, each with a labelled quote: DW-016 and DW-034 place settings
+  (`Place settings 11.`), RF-002 noise (`Noise 33 dB.`) and WM-051 spin speed
+  (`Spin speed 1200 rpm.`). The Critic accepted all 4.
+- **The 4 misses share one cause.** Each is a dimension written in compact millimetres. The Fixer
+  found the right number, then converted it to the pack's unit itself:
+
+  | Job | Claim | Quote | Refused because |
+  |---|---|---|---|
+  | DW-010 width | 55.5 cm | `W555` | The quote doesn't state 55.5. |
+  | WM-024 depth | 62 cm | `D620mm` | The quote doesn't state 62. |
+  | WM-033 width | 63.5 cm | `W635×H865×D635mm` | The quote doesn't state 63.5. |
+  | WM-048 width | 58 cm | `W580×H875×D465mm` | The quote doesn't state 58. |
+
+  The check was right to refuse: 62 isn't written in `D620mm`. But round 2 sent the same claim
+  again every time, because the reason says what is wrong and not what to do. So every compact
+  dimension was lost, and every labelled value was found.
+
+### What it cost
+
+```
+By role       calls  input  output  reasoning  cost
+  critic          4   1835     505        326  $0.00049375
+  fixer          36  21686    5600       4151  $0.00539798
+By prompt
+  critic/v1       4   1835     505        326  $0.00049375
+  fixer/v1       36  21686    5600       4151  $0.00539798
+By gap kind
+  implausible     8   4778     747        467  $0.00099414
+  missing        32  18743    5358       4010  $0.00489759
+Total            40  23521    6105       4477  $0.00589173
+```
+
+- **$0.0059 for 32 jobs**, about 8% of the dry run's $0.0698 ceiling, in 40 requests of the 128
+  bounded. The ceiling assumes every job uses two full rounds at the output cap; 28 jobs needed one
+  call.
+- **By outcome:** a `not_found` job cost about $0.00013 (one call), a `proposed` job $0.00024 (a
+  Fixer and a Critic call), and a `rejected` job $0.00047 (two Fixer calls). The rejected jobs cost
+  the most and produced nothing: the round 2 retry is only worth its cost if its reason helps.
+- **The Critic is cheap here** (10% of the cost), because the evidence check sends it only claims
+  that already pass. That is the point of running code first.
+- **Per right proposal:** $0.0059 / 4 = $0.0015.
+- **Latency:** a median call took 0.7 s. The p95 of 40 s is the gateway waiting on Groq's
+  per-minute limit (5 calls needed a second attempt), not the model.
+
+### What to change next, proposed but not made
+
+Changing a prompt needs an eval run to measure it, which is stage 9, so `fixer/v1` stays as it is.
+Two cures for the misses, cheapest first:
+
+1. **A refusal reason that says what to do** (code only): when the quote holds the claimed value in
+   another unit, say so, such as "The quote states 620 mm, not 62 cm: give the value and unit as
+   the quote writes them." Round 2 could then correct the claim, for one more call.
+2. **A `fixer/v2` rule:** "Give the value in the unit the quote writes it in. Don't convert it."
+   That would fix it in round 1.
+
+Accepting converted values in the check is not on the list: a claim must stay checkable against its
+own quote.
 
 ### How this maps to a production pipeline
 

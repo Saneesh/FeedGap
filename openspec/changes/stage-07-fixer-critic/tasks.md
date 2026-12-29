@@ -117,7 +117,7 @@ runner labels (task 3.3).
 
 ## 5. Live runs and docs
 
-- [ ] 5.1 On a day the stage 6 sweep isn't resumed, and with the human's approval (model and caps
+- [x] 5.1 On a day the stage 6 sweep isn't resumed, and with the human's approval (model and caps
   stated): run `feedgap fix data/generated/feed.jsonl --limit 3 --answer-key
   data/generated/answer_key.json`. Verify: 3 jobs in the file, a trace per job, and the summary's
   counts. Report any `tool_use_failed` and propose, without making, a change for it.

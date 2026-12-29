@@ -97,10 +97,14 @@ def image_critic_messages(
     return (SystemMessage(content=prompt.text), HumanMessage(content=content))
 
 
-def bind_verdict_tool(
-    model: BaseChatModel, tool: BaseTool, *, forced: bool = IMAGE_CRITIC_FORCES_TOOL
+def bind_tool(
+    model: BaseChatModel, tool: BaseTool, *, forced: bool = True
 ) -> Runnable[LanguageModelInput, AIMessage]:
-    """The model bound to `submit_verdict`, made to call it (`forced`) or left to choose."""
+    """The model bound to its one tool, made to call it (`forced`) or left to choose ("auto").
+
+    The Fixer and the stage 7 Critic are always forced, so each call gets its one answer. The
+    image Critic is forced only if `IMAGE_CRITIC_FORCES_TOOL` says so.
+    """
     return model.bind_tools([tool], tool_choice=tool.name if forced else "auto")
 
 

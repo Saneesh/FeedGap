@@ -76,7 +76,7 @@ pinned for text-only calls (task 1.4).
 
 ## 3. The image pass in the loop and the file
 
-- [ ] 3.1 First failing tests, with scripted models: an image job transcribes once before round 1,
+- [x] 3.1 First failing tests, with scripted models: an image job transcribes once before round 1,
   then runs the stage 7 rounds; accepted in round 1 is three calls (vision, fixer, critic); a value
   the image doesn't state is two calls and `not_found`; round 2 doesn't transcribe again; no image
   or an empty transcript ends `not_found` with no Fixer call; a failed transcription ends `error`; a

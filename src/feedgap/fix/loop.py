@@ -12,6 +12,12 @@ workflow does:
 
 Each job ends with one outcome: `proposed`, `not_found`, `rejected` or `error`.
 
+An image job (stage 8) first transcribes the product's spec image, once, before round 1: the
+transcription is round 1's first call, on the `vision` role's model. The Fixer then sees the
+transcript too and may quote it as source `image`; such a claim goes to the image Critic, which
+reads the image itself, while a claim from the listing's text still goes to the stage 7 Critic. No
+image, or an empty transcript, ends the job `not_found` with no Fixer call.
+
 Each job is one trace (tracing spec, "One trace per fix job"): a `fix_job` span (kind CHAIN) with a
 `model_call` span (kind LLM) for each Fixer or Critic call, labelled with its role and round.
 
@@ -30,6 +36,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
+from pathlib import Path
 from typing import Any, TypedDict
 
 from langchain_core.language_models import BaseChatModel
@@ -48,26 +55,39 @@ from feedgap.catalog.product import Product
 from feedgap.config.model_ref import ModelRef
 from feedgap.config.roles import Role
 from feedgap.config.settings import Settings
-from feedgap.fix.claim import Answer, Claim, NotFound
+from feedgap.fix.claim import IMAGE_SOURCE, Answer, Claim, NotFound
 from feedgap.fix.critic import (
     CRITIC_PROMPT_ID,
+    IMAGE_CRITIC_FORCES_TOOL,
+    IMAGE_CRITIC_RECORD_ROLE,
     SUBMIT_VERDICT,
     SubmitVerdict,
     Verdict,
+    bind_tool,
     critic_messages,
+    image_critic_messages,
     parse_verdict,
 )
 from feedgap.fix.evidence import CheckResult, check_claim
 from feedgap.fix.fixer import (
     FIXER_PROMPT_ID,
     SUBMIT_ANSWER,
-    SubmitAnswer,
     Unreadable,
+    answer_schema,
     fixer_messages,
     parse_answer,
     retry_messages,
 )
 from feedgap.fix.jobs import FixJob
+from feedgap.fix.vision import (
+    NoImage,
+    SpecImage,
+    Transcript,
+    UnreadableImage,
+    parse_transcript,
+    spec_image,
+    transcription_messages,
+)
 from feedgap.gateway.budget import BudgetReached
 from feedgap.gateway.context import CallContext
 from feedgap.gateway.gateway import ChatCall, Gateway
@@ -102,6 +122,16 @@ class RoleModel:
     model: BaseChatModel
     ref: ModelRef
     prompt: Prompt
+
+
+@dataclass(frozen=True)
+class ImagePass:
+    """What an image job needs beyond a text job: the feed (its images are relative to it), the
+    transcription on the vision model, and the image Critic on the vision model."""
+
+    feed: Path
+    transcriber: RoleModel
+    critic: RoleModel
 
 
 @dataclass(frozen=True)
@@ -148,6 +178,11 @@ class JobResult:
     rounds: tuple[Round, ...]
     error: str | None = None
     trace_id: str | None = None
+    # An image job's image (as the feed names it) and transcript, and why it ended `not_found`
+    # with no Fixer answer to say so (no image, or an empty transcript). None in a text job.
+    image: str | None = None
+    transcript: str | None = None
+    reason: str | None = None
 
 
 def role_models(
@@ -186,12 +221,14 @@ def run_fix_job(
     clock: Callable[[], datetime] = utc_now,
     timer: Callable[[], float] = time.perf_counter,
     tracer: Tracer | None = None,
+    image: ImagePass | None = None,
 ) -> JobResult:
     """Run one job through at most two rounds, and return how it ended.
 
     A failed call or the run's budget cap ends the job `error`. `RateLimited`, the provider's
     daily limit, is raised to the caller, which stops the fix run. Without `tracer` no spans are
-    recorded, and the result has no trace ID.
+    recorded, and the result has no trace ID. With `image` it is an image job: the transcription
+    comes first, and `fixer` should carry the `fixer/v2` prompt.
     """
     run_id = str(uuid.uuid4())
     spans = tracer or NoOpTracer()
@@ -204,7 +241,17 @@ def run_fix_job(
         },
     ) as span:
         result = _run(
-            job, product, pack, run_id, fixer, critic, gateway, prices, clock, timer, spans, span
+            job,
+            product,
+            pack,
+            run_id,
+            (fixer, critic, image),
+            gateway,
+            prices,
+            clock,
+            timer,
+            spans,
+            span,
         )
         _finish_span(span, result)
     return result
@@ -215,8 +262,7 @@ def _run(
     product: Product,
     pack: CategoryPack,
     run_id: str,
-    fixer: RoleModel,
-    critic: RoleModel,
+    setups: tuple[RoleModel, RoleModel, ImagePass | None],
     gateway: Gateway | None,
     prices: PriceFile | None,
     clock: Callable[[], datetime],
@@ -224,8 +270,9 @@ def _run(
     tracer: Tracer,
     span: Span,
 ) -> JobResult:
-    """The job inside its span: the graph, run from round 1."""
-    answer_tool = submit_answer_tool()
+    """The job inside its span: an image job's transcription, then the graph, run from round 1."""
+    fixer, critic, image = setups
+    answer_tool = submit_answer_tool(image_job=image is not None)
     verdict_tool = submit_verdict_tool()
     steps = _Steps(
         job=job,
@@ -249,8 +296,16 @@ def _run(
         # thread langgraph runs the node on.
         parent=trace.set_span_in_context(span),
     )
-    first = fixer_messages(fixer.prompt, pack.field(job.field), product)
-    final: _State = _graph(steps).invoke(_initial_state(first))
+    start = _Start(job=job, run_id=run_id, trace_id=_trace_id(span))
+    calls: tuple[CallRecord, ...] = ()
+    transcript: Transcript | None = None
+    if image is not None:
+        read = _read_image(steps, image, verdict_tool, start)
+        if isinstance(read, JobResult):
+            return read
+        steps, transcript, calls = read
+    first = fixer_messages(fixer.prompt, pack.field(job.field), product, transcript)
+    final: _State = _graph(steps).invoke(_initial_state(first, calls))
     outcome = final["outcome"]
     assert outcome is not None  # Every path to the graph's end sets an outcome.
     return JobResult(
@@ -260,8 +315,83 @@ def _run(
         claim=final["claim"],
         rounds=final["rounds"],
         error=final["error"],
-        trace_id=_trace_id(span),
+        trace_id=start.trace_id,
+        image=steps.image.image.name if steps.image else None,
+        transcript=transcript.text if transcript else None,
     )
+
+
+@dataclass(frozen=True)
+class _Start:
+    """What an image job's early end needs to make its result."""
+
+    job: FixJob
+    run_id: str
+    trace_id: str | None
+
+    def ended(
+        self,
+        outcome: Outcome,
+        rounds: tuple[Round, ...],
+        *,
+        image: str | None,
+        reason: str | None = None,
+        error: str | None = None,
+    ) -> JobResult:
+        return JobResult(
+            job=self.job,
+            run_id=self.run_id,
+            outcome=outcome,
+            claim=None,
+            rounds=rounds,
+            error=error,
+            trace_id=self.trace_id,
+            image=image,
+            reason=reason,
+        )
+
+
+def _read_image(
+    steps: "_Steps", image: ImagePass, verdict_tool: BaseTool, start: _Start
+) -> "JobResult | tuple[_Steps, Transcript, tuple[CallRecord, ...]]":
+    """An image job's first step: find the image and transcribe it, before round 1.
+
+    Returns the job's result when it ends here (no image, a failed call, an empty transcript), or
+    the steps with the image Critic added, the transcript, and the transcription's record, which
+    becomes round 1's first call.
+    """
+    found = spec_image(steps.product, image.feed)
+    if isinstance(found, NoImage):
+        return start.ended(Outcome.NOT_FOUND, (), image=None, reason=found.reason)
+    transcriber = _Caller(
+        "vision",
+        image.transcriber,
+        None,
+        _context(start.run_id, image.transcriber.ref, None, "vision", start.job),
+    )
+    messages = transcription_messages(image.transcriber.prompt, found)
+    try:
+        called = steps.call(transcriber, messages, 1)
+    except _Failed as failed:
+        empty = Round(number=1, calls=(), check=None, verdict=None)
+        return start.ended(Outcome.ERROR, (empty,), image=found.name, error=failed.message)
+    transcript = parse_transcript(called.reply)
+    if isinstance(transcript, UnreadableImage):
+        record = replace(called.record, answer={"unreadable": transcript.reason})
+        only = Round(number=1, calls=(record,), check=None, verdict=None)
+        return start.ended(Outcome.NOT_FOUND, (only,), image=found.name, reason=transcript.reason)
+    record = replace(called.record, answer={"lines": len(transcript.text.splitlines())})
+    image_critic = _Caller(
+        IMAGE_CRITIC_RECORD_ROLE,
+        image.critic,
+        verdict_tool,
+        _context(start.run_id, image.critic.ref, verdict_tool, "critic", start.job),
+        forced=IMAGE_CRITIC_FORCES_TOOL,
+    )
+    with_image = replace(
+        steps, image=_ImageSteps(image=found, transcript=transcript, critic=image_critic)
+    )
+    return with_image, transcript, (record,)
 
 
 def _finish_span(span: Span, result: JobResult) -> None:
@@ -306,13 +436,13 @@ class _State(TypedDict):
 _Update = dict[str, Any]
 
 
-def _initial_state(messages: tuple[BaseMessage, ...]) -> _State:
+def _initial_state(messages: tuple[BaseMessage, ...], calls: tuple[CallRecord, ...] = ()) -> _State:
     return {
         "round": 1,
         "messages": messages,
         "reply": None,
         "answer": None,
-        "calls": (),
+        "calls": calls,
         "rounds": (),
         "outcome": None,
         "claim": None,
@@ -322,16 +452,32 @@ def _initial_state(messages: tuple[BaseMessage, ...]) -> _State:
 
 @dataclass(frozen=True)
 class _Caller:
-    """One role ready to call: the model bound to its one tool, and the gateway's context."""
+    """One role ready to call: the model bound to its one tool, and the gateway's context.
+
+    The transcription has no tool (`tool` None): its reply's text is the transcript. `forced`
+    False leaves the model to choose whether to call its tool, for the image Critic if Groq
+    refuses a forced tool with an image (critic.py, `IMAGE_CRITIC_FORCES_TOOL`).
+    """
 
     role: str
     setup: RoleModel
-    tool: BaseTool
+    tool: BaseTool | None
     context: CallContext
+    forced: bool = True
 
     def bound(self) -> ChatCall:
-        # `tool_choice` makes the model call this tool, so each call gets its one answer.
-        return self.setup.model.bind_tools([self.tool], tool_choice=self.tool.name)
+        if self.tool is None:
+            return self.setup.model
+        return bind_tool(self.setup.model, self.tool, forced=self.forced)
+
+
+@dataclass(frozen=True)
+class _ImageSteps:
+    """An image job's image, its transcript, and the image Critic ready to call."""
+
+    image: SpecImage
+    transcript: Transcript
+    critic: _Caller
 
 
 @dataclass(frozen=True)
@@ -365,6 +511,7 @@ class _Steps:
     timer: Callable[[], float]
     tracer: Tracer
     parent: Context
+    image: _ImageSteps | None = None
 
     def fix(self, state: _State) -> _Update:
         """Ask the Fixer; a not found answer ends the job, anything else goes to the check."""
@@ -388,7 +535,13 @@ class _Steps:
         result = (
             CheckResult(reasons=(answer.reason,))
             if isinstance(answer, Unreadable)
-            else check_claim(answer or NotFound(reason=""), self.product, self.pack, self.job.field)
+            else check_claim(
+                answer or NotFound(reason=""),
+                self.product,
+                self.pack,
+                self.job.field,
+                self.image.transcript if self.image else None,
+            )
         )
         if result.passed:
             # Nothing changes: the Critic's node closes the round, as a round that passed.
@@ -399,11 +552,18 @@ class _Steps:
         """Ask the Critic about the checked claim; accept proposes it, reject refuses the round."""
         claim = state["answer"]
         assert isinstance(claim, Claim)  # Only a claim that passed the check reaches the Critic.
-        messages = critic_messages(
-            self.critic.setup.prompt, self.pack.field(self.job.field), claim, self.product
-        )
+        spec = self.pack.field(self.job.field)
+        critic = self.critic
+        if self.image is not None and claim.source == IMAGE_SOURCE:
+            # A claim from the transcript is judged against the image itself (decision 3).
+            critic = self.image.critic
+            messages = image_critic_messages(
+                critic.setup.prompt, spec, claim, self.product, self.image.image
+            )
+        else:
+            messages = critic_messages(critic.setup.prompt, spec, claim, self.product)
         try:
-            called = self._call(self.critic, messages, state["round"])
+            called = self._call(critic, messages, state["round"])
         except _Failed as failed:
             return self._error(state, failed.message, CheckResult(reasons=()))
         verdict = parse_verdict(called.reply)
@@ -448,6 +608,10 @@ class _Steps:
             "error": message,
             "rounds": (*state["rounds"], _round(state, state["calls"], check, None)),
         }
+
+    def call(self, caller: _Caller, messages: tuple[BaseMessage, ...], number: int) -> _Called:
+        """One model call, for a step outside the graph (an image job's transcription)."""
+        return self._call(caller, messages, number)
 
     def _call(self, caller: _Caller, messages: tuple[BaseMessage, ...], number: int) -> _Called:
         """One model call through the gateway, timed and priced."""
@@ -545,9 +709,9 @@ def _answer_json(answer: Answer | Unreadable) -> dict[str, Any]:
     return {"unreadable": answer.reason}
 
 
-def submit_answer_tool() -> BaseTool:
-    """The Fixer's one tool."""
-    return _tool(SUBMIT_ANSWER, SubmitAnswer)
+def submit_answer_tool(*, image_job: bool = False) -> BaseTool:
+    """The Fixer's one tool; in an image job its `source` description names `image` too."""
+    return _tool(SUBMIT_ANSWER, answer_schema(image_job=image_job))
 
 
 def submit_verdict_tool() -> BaseTool:
@@ -566,17 +730,20 @@ def _tool(name: str, schema: type[BaseModel]) -> BaseTool:
     )
 
 
-def _context(run_id: str, ref: ModelRef, tool: BaseTool, runner: str, job: FixJob) -> CallContext:
+def _context(
+    run_id: str, ref: ModelRef, tool: BaseTool | None, runner: str, job: FixJob
+) -> CallContext:
     """The gateway's context: the job's run ID, labelled with the role as the runner.
 
     No reasoning effort is sent: the shopper's setting is the shopper's choice (design.md,
-    decision 10).
+    decision 10). A call with no tool (the transcription) has an empty tool list.
     """
+    tools = (tool,) if tool is not None else ()
     return CallContext(
         run_id=run_id,
         model=ref,
-        tools_fingerprint=tools_fingerprint((tool,)),
-        tools_chars=tools_chars((tool,)),
+        tools_fingerprint=tools_fingerprint(tools),
+        tools_chars=tools_chars(tools),
         run=RunContext(
             runner=runner,
             persona_id=None,

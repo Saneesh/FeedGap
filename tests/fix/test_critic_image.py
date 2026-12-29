@@ -20,11 +20,12 @@ from feedgap.catalog.product import Product
 from feedgap.config.roles import Role
 from feedgap.fix.claim import Claim
 from feedgap.fix.critic import (
+    IMAGE_CRITIC_FORCES_TOOL,
     IMAGE_CRITIC_MODEL_ROLE,
     IMAGE_CRITIC_PROMPT_ID,
     IMAGE_CRITIC_RECORD_ROLE,
     SUBMIT_VERDICT,
-    bind_verdict_tool,
+    bind_tool,
     image_critic_messages,
     parse_verdict,
 )
@@ -118,11 +119,12 @@ class _BindingRecorder(BaseChatModel):
 
 
 def test_the_verdict_tool_is_forced_or_auto_by_one_setting() -> None:
+    assert IMAGE_CRITIC_FORCES_TOOL is True  # Until the live probe (task 5.1) says otherwise.
     tool = submit_verdict_tool()
     forced, auto = _BindingRecorder(), _BindingRecorder()
 
-    bind_verdict_tool(forced, tool, forced=True)
-    bind_verdict_tool(auto, tool, forced=False)
+    bind_tool(forced, tool, forced=True)
+    bind_tool(auto, tool, forced=False)
 
     assert forced.calls == [{"tools": [SUBMIT_VERDICT], "tool_choice": SUBMIT_VERDICT}]
     assert auto.calls == [{"tools": [SUBMIT_VERDICT], "tool_choice": "auto"}]

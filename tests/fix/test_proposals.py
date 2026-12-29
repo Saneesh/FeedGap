@@ -33,7 +33,7 @@ def test_a_proposed_job_is_one_line_with_its_evidence_and_rounds(tmp_path: Path)
 
     (line,) = path.read_text(encoding="utf-8").splitlines()
     data = json.loads(line)
-    assert data["format_version"] == 1
+    assert data["format_version"] == 2
     assert {key: data[key] for key in ("merchant_id", "product_id", "field", "gap_kind")} == {
         "merchant_id": "demo",
         "product_id": "DW-016",

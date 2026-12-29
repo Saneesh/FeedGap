@@ -8,6 +8,11 @@ this file (design.md, decision 8).
 A line is written only when a job has finished, and flushed at once, so a run stopped part way
 (by the daily limit, say) leaves only whole jobs. Running again skips the jobs already in the file.
 
+Format version 2 (stage 8) adds `pass`: `text` for the text pass, `image` for the image pass,
+which writes its own file. An image line also holds the image's path (never its data), the
+transcript, and the reason when the job ended with no Fixer answer (no image, or nothing could be
+read). A version 1 line, as stage 7 wrote it, reads as a text line.
+
 Libraries: `pydantic` models give the line's shape. They check it when it is read back, and
 `model_dump_json` writes `Decimal` values as strings, so costs and values stay exact.
 """
@@ -18,13 +23,24 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError, field_serializer
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_serializer,
+    model_validator,
+)
 
 from feedgap.fix.loop import CallRecord, JobResult, Round
 from feedgap.packs.units import plain
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 DEFAULT_PROPOSALS = Path("data/fixes/proposals.jsonl")
+# The image pass's own file, so each pass resumes, counts and reports on its own (decision 11).
+DEFAULT_IMAGE_PROPOSALS = Path("data/fixes/image_proposals.jsonl")
+
+Pass = Literal["text", "image"]
 
 JobKey = tuple[str, str, str]
 
@@ -86,7 +102,13 @@ class RoundLine(_Line):
 class ProposalLine(_Line):
     """One finished job. `value`, `unit`, `source` and `quote` are set only when `proposed`."""
 
-    format_version: Literal[1] = FORMAT_VERSION
+    # `populate_by_name` lets code build a line with `pass_=...`; the file uses the alias `pass`.
+    model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
+
+    format_version: Literal[1, 2] = FORMAT_VERSION
+    # `pass` is a Python keyword, so the attribute is `pass_`; the aliases are its name in the file
+    # (read and written), while code builds a line with `pass_=...`.
+    pass_: Pass = Field(default="text", validation_alias="pass", serialization_alias="pass")
     merchant_id: str
     product_id: str
     field: str
@@ -100,6 +122,15 @@ class ProposalLine(_Line):
     quote: str | None
     error: str | None
     rounds: tuple[RoundLine, ...]
+    image: str | None = None
+    transcript: str | None = None
+    reason: str | None = None
+
+    @model_validator(mode="after")
+    def _version_1_is_text(self) -> "ProposalLine":
+        if self.format_version == 1 and self.pass_ != "text":
+            raise ValueError("a version 1 line is from the text pass")
+        return self
 
     @field_serializer("value")
     def _value_text(self, value: Decimal | None) -> str | None:
@@ -116,6 +147,7 @@ def proposal_line(result: JobResult) -> ProposalLine:
     claim = result.claim
     job = result.job
     return ProposalLine(
+        pass_="image" if result.image_job else "text",
         merchant_id=job.merchant_id,
         product_id=job.product_id,
         field=job.field,
@@ -129,6 +161,9 @@ def proposal_line(result: JobResult) -> ProposalLine:
         quote=claim.quote if claim else None,
         error=result.error,
         rounds=tuple(_round_line(each) for each in result.rounds),
+        image=result.image,
+        transcript=result.transcript,
+        reason=result.reason,
     )
 
 
@@ -136,7 +171,7 @@ def append_result(path: Path, result: JobResult) -> None:
     """Append the job's line to the file, creating it and its folder if needed."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as file:
-        file.write(proposal_line(result).model_dump_json() + "\n")
+        file.write(proposal_line(result).model_dump_json(by_alias=True) + "\n")
         file.flush()
 
 

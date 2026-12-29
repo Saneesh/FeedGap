@@ -3,6 +3,12 @@
   "source": "https://console.groq.com/docs/reasoning",
   "models": {
     "groq:openai/gpt-oss-20b": {"reasoning_efforts": ["low", "medium", "high"]},
-    "groq:openai/gpt-oss-120b": {"reasoning_efforts": ["low", "medium", "high"]}
+    "groq:openai/gpt-oss-120b": {"reasoning_efforts": ["low", "medium", "high"]},
+    "groq:qwen/qwen3.8-27b": {
+      "vision": true,
+      "image_tokens": 2048,
+      "source": "https://console.groq.com/docs/vision",
+      "checked_on": "2026-12-29"
+    }
   }
 }

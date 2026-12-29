@@ -16,7 +16,7 @@ from pathlib import Path
 
 from langchain_core.language_models import BaseChatModel
 from langchain_groq import ChatGroq
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from feedgap.config.errors import ConfigError
 from feedgap.config.model_ref import ModelRef
@@ -46,11 +46,28 @@ _PACKAGE_FOR_PROVIDER: dict[str, str] = {
 
 
 class ModelCapabilities(BaseModel):
-    """What one model accepts, beyond what every chat model does."""
+    """What one model accepts, beyond what every chat model does.
+
+    `vision` says whether the model reads images, and `image_tokens` how many input tokens the
+    provider counts for one image (stage 8). The gateway's estimate uses that number instead of the
+    image's encoded size. An entry may name its own `source` and `checked_on` date when its facts
+    come from a different page than the file's.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     reasoning_efforts: tuple[str, ...] = ()
+    vision: bool = False
+    image_tokens: int | None = None
+    source: str | None = None
+    checked_on: str | None = None
+
+    # `model_validator(mode="after")` runs once the fields are set, so it can check them together.
+    @model_validator(mode="after")
+    def _vision_needs_image_tokens(self) -> "ModelCapabilities":
+        if self.vision and self.image_tokens is None:
+            raise ValueError("a model with vision must give image_tokens")
+        return self
 
 
 class CapabilitiesFile(BaseModel):
@@ -64,8 +81,25 @@ class CapabilitiesFile(BaseModel):
 
     def efforts_of(self, model: ModelRef) -> tuple[str, ...]:
         """The reasoning efforts `model` accepts; none for a model the file doesn't list."""
-        listed = self.models.get(f"{model.provider}:{model.model_id}")
+        listed = self._entry(model)
         return listed.reasoning_efforts if listed else ()
+
+    def reads_images(self, model: ModelRef) -> bool:
+        """Whether `model` reads images; False for a model the file doesn't list."""
+        listed = self._entry(model)
+        return listed.vision if listed else False
+
+    def image_tokens_of(self, model: ModelRef) -> int | None:
+        """Input tokens one image counts as on `model`; None for a model that reads no images."""
+        listed = self._entry(model)
+        return listed.image_tokens if listed and listed.vision else None
+
+    def vision_models(self) -> tuple[str, ...]:
+        """Every listed `provider:model` that reads images, in the file's order."""
+        return tuple(name for name, entry in self.models.items() if entry.vision)
+
+    def _entry(self, model: ModelRef) -> ModelCapabilities | None:
+        return self.models.get(f"{model.provider}:{model.model_id}")
 
 
 def capabilities_path() -> Path:

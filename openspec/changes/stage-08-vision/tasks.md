@@ -21,7 +21,7 @@ pinned for text-only calls (task 1.4).
 
 ## 1. Capabilities, and images in the gateway and traces
 
-- [ ] 1.1 First failing tests: the capabilities file's models may have `vision` and `image_tokens`;
+- [x] 1.1 First failing tests: the capabilities file's models may have `vision` and `image_tokens`;
   `groq:qwen/qwen3.8-27b` reads images at 2,048 tokens; a model without the fields, and a model the
   file doesn't list, reads none. Add the fields to the model in `models/clients.py` and the Qwen
   entry, with its source and check date, to `capabilities.json`. Verify: the tests pass, and every

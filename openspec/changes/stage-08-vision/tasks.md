@@ -67,7 +67,7 @@ pinned for text-only calls (task 1.4).
   line of the image's transcript; `Depth 63.5 cm` quoted for the width fails naming the depth.
   Implement it in `fix/evidence.py`. Verify: the tests pass, and every stage 7 evidence test passes
   unchanged.
-- [ ] 2.5 First failing tests: the image Critic's messages hold the field, the claim and the image,
+- [x] 2.5 First failing tests: the image Critic's messages hold the field, the claim and the image,
   and no transcript text beyond the quote; the prompt is `image_critic/v1` and the role is `critic`;
   the tool is bound forced or `auto` by one setting in code; with `auto`, a reply with no tool call
   is a reject whose reason says the verdict couldn't be read. Implement it in `fix/critic.py`.

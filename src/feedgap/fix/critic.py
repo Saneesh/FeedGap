@@ -5,22 +5,42 @@ text, and nothing of the Fixer's messages or reasoning: a judge that reads the F
 tends to agree with it (design.md, decision 4). It answers by calling one tool, `submit_verdict`.
 
 A verdict that can't be read counts as a reject, because the safe failure is no proposal.
+
+The image Critic (stage 8) judges a claim quoting the spec image's transcript. It sees the field,
+the claim and the image itself, never the transcript: the transcript is what a misread would
+corrupt, so a fresh reading of the image is the independent check (design.md, decision 3). It runs
+on the `vision` role's model, records its calls under the role `critic`, and gives the same verdict.
 """
 
 from dataclasses import dataclass
 
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.runnables import Runnable
+from langchain_core.tools import BaseTool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from feedgap.catalog.product import Product
+from feedgap.config.roles import Role
 from feedgap.fix.claim import Claim
 from feedgap.fix.fixer import describe_errors, field_line, listing_text
+from feedgap.fix.vision import SpecImage, image_block
 from feedgap.packs.pack import FieldSpec
 from feedgap.packs.units import plain
 from feedgap.prompts.loader import Prompt
 
 CRITIC_PROMPT_ID = "critic/v1"
 SUBMIT_VERDICT = "submit_verdict"
+
+IMAGE_CRITIC_PROMPT_ID = "image_critic/v1"
+# The image Critic reads images, so it runs on the vision role's model; its calls are still the
+# Critic's, so the proposals file and the traces record them under the role `critic`.
+IMAGE_CRITIC_MODEL_ROLE = Role.VISION
+IMAGE_CRITIC_RECORD_ROLE = "critic"
+# Whether the image Critic is made to call `submit_verdict` (True), or left to choose ("auto").
+# Groq documents tool calls with images only with "auto"; the live probe (task 5.1) sets this. With
+# "auto" a reply with no tool call is a reject, so either way the safe failure is no proposal.
+IMAGE_CRITIC_FORCES_TOOL = True
 
 
 class SubmitVerdict(BaseModel):
@@ -54,6 +74,34 @@ def critic_messages(
         f"{listing_text(product)}"
     )
     return (SystemMessage(content=prompt.text), HumanMessage(content=request))
+
+
+def image_critic_messages(
+    prompt: Prompt, spec: FieldSpec, claim: Claim, product: Product, image: SpecImage
+) -> tuple[BaseMessage, ...]:
+    """The image Critic's prompt, then one message: the field and the claim, then the image.
+
+    No transcript, listing text or earlier round goes in, only the claim's own quote.
+    """
+    category = product.category.replace("_", " ")
+    request = (
+        f"Product {product.product_id}, a {category}.\n"
+        f"Field: {field_line(spec)}.\n"
+        f"Claimed value: {plain(claim.value)} {claim.unit}, from the spec image.\n"
+        f'Quote: "{claim.quote}"'
+    )
+    content: list[str | dict[str, object]] = [
+        {"type": "text", "text": request},
+        image_block(image),
+    ]
+    return (SystemMessage(content=prompt.text), HumanMessage(content=content))
+
+
+def bind_verdict_tool(
+    model: BaseChatModel, tool: BaseTool, *, forced: bool = IMAGE_CRITIC_FORCES_TOOL
+) -> Runnable[LanguageModelInput, AIMessage]:
+    """The model bound to `submit_verdict`, made to call it (`forced`) or left to choose."""
+    return model.bind_tools([tool], tool_choice=tool.name if forced else "auto")
 
 
 def parse_verdict(reply: AIMessage) -> Verdict:

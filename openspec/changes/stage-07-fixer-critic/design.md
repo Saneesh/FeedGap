@@ -146,8 +146,8 @@ and description. It binds one tool, `submit_verdict(accept: bool, reason: str)`.
 
 ### 5. The loop is a LangGraph StateGraph with two rounds
 
-Nodes: `fix`, `check`, `critique`, `finish`. Conditional edges route on the last answer and the
-round number. The state is a `TypedDict` holding the job, the round, the rounds so far and the
+Nodes: `fix`, `check` and `critique`; a finished job goes to LangGraph's `END`. Conditional edges
+route on the last answer and the round number. The state is a `TypedDict` holding the job, the round, the rounds so far and the
 outcome. The model calls go through a small steps object, as in `shop/workflow.py`.
 
 - **Why:**

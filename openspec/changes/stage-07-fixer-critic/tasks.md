@@ -130,7 +130,7 @@ runner labels (task 3.3).
   it, Left out on purpose, and an exercise.
 - [x] 5.4 Add a "Stage 7: Fixer and Critic" section to `docs/decisions.md`, one entry for each
   design decision, with the alternatives considered.
-- [ ] 5.5 Run ruff format, ruff check, pyright, pytest and `openspec validate stage-07-fixer-critic
+- [x] 5.5 Run ruff format, ruff check, pyright, pytest and `openspec validate stage-07-fixer-critic
   --strict`. Summarise the stage and suggest the git tag `stage-07`; the human creates it.
   **Stop for review (checkpoint 3).**
 

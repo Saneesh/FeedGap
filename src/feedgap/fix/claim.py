@@ -1,4 +1,4 @@
-"""The Fixer's two possible answers: a claim with its evidence, or "not found".
+"""The Fixer's two possible answers: a claim with its evidence, or "not found", and its sources.
 
 `source` is a plain string, not an enum, because it comes from a model: the evidence check, not the
 type, refuses a source that isn't one of the listing's parts, so the refusal has a readable reason
@@ -9,6 +9,11 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 SOURCES = ("title", "bullets", "description")
+
+# Stage 8: in an image job the claim may also quote the spec image's transcript. A text job keeps
+# `SOURCES`, so `image` stays an unknown source there and stage 7's results don't change.
+IMAGE_SOURCE = "image"
+IMAGE_JOB_SOURCES = (*SOURCES, IMAGE_SOURCE)
 
 
 @dataclass(frozen=True)

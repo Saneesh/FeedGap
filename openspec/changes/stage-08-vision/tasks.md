@@ -57,7 +57,7 @@ pinned for text-only calls (task 1.4).
   `data:image/png;base64,...` URL, with no text from the job, the feed line or the answer key; a
   reply's text is the transcript, and an empty reply is unreadable. Implement it. Verify: the tests
   pass.
-- [ ] 2.3 First failing tests: an image job's Fixer messages add the transcript under a heading that
+- [x] 2.3 First failing tests: an image job's Fixer messages add the transcript under a heading that
   says a model transcribed it from the spec image, and don't hold the image; `submit_answer` accepts
   `image` as a source in an image job and refuses it in a text job; the calls record `fixer/v2`.
   Implement it in `fix/fixer.py` and `fix/claim.py`. Verify: the tests pass, and every stage 7 Fixer

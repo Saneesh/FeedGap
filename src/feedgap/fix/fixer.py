@@ -25,10 +25,18 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from feedgap.catalog.product import Product
 from feedgap.fix.claim import Answer, Claim, NotFound
+from feedgap.fix.vision import Transcript
 from feedgap.packs.pack import FieldSpec
 from feedgap.prompts.loader import Prompt
 
 FIXER_PROMPT_ID = "fixer/v1"
+# An image job's Fixer prompt (stage 8): fixer/v1 plus the `image` source. A text job keeps v1, so
+# stage 7's calls replay from the response cache unchanged (design.md, decision 6).
+FIXER_IMAGE_PROMPT_ID = "fixer/v2"
+# The heading the transcript sits under: the Fixer is told a model made that text, not the merchant.
+TRANSCRIPT_HEADING = (
+    "Spec image transcript (a model transcribed this text from the product's spec image):"
+)
 SUBMIT_ANSWER = "submit_answer"
 _FOUND_PARTS = ("value", "unit", "source", "quote")
 
@@ -58,6 +66,21 @@ class SubmitAnswer(BaseModel):
         elif not self.reason:
             raise ValueError("a not found answer needs a reason")
         return self
+
+
+class SubmitImageAnswer(SubmitAnswer):
+    """Submit the field's value with its evidence, or say that the text doesn't state it."""
+
+    # Only the description changes: the model is told `image` is a source too. The text job's
+    # schema keeps its own description, so its tool fingerprint, and stage 7's cache keys, hold.
+    source: str | None = Field(
+        default=None, description="title, bullets, description or image (the transcript)."
+    )
+
+
+def answer_schema(*, image_job: bool) -> type[SubmitAnswer]:
+    """The `submit_answer` tool's arguments for a text job or an image job."""
+    return SubmitImageAnswer if image_job else SubmitAnswer
 
 
 @dataclass(frozen=True)
@@ -99,9 +122,19 @@ def describe_errors(error: ValidationError) -> str:
     return "; ".join(parts)
 
 
-def fixer_messages(prompt: Prompt, spec: FieldSpec, product: Product) -> tuple[BaseMessage, ...]:
-    """Round 1: the Fixer's prompt, then one message with the field and the listing's text."""
-    return (SystemMessage(content=prompt.text), HumanMessage(content=_request(spec, product)))
+def fixer_messages(
+    prompt: Prompt, spec: FieldSpec, product: Product, transcript: Transcript | None = None
+) -> tuple[BaseMessage, ...]:
+    """Round 1: the Fixer's prompt, then one message with the field and the listing's text.
+
+    In an image job (stage 8) the message ends with the image's transcript under a heading saying a
+    model made it. The image itself is never sent to the Fixer: it stays on the text model, and its
+    quote can be checked against the transcript by code.
+    """
+    request = _request(spec, product)
+    if transcript is not None:
+        request += f"\n\n{TRANSCRIPT_HEADING}\n{transcript.text}"
+    return (SystemMessage(content=prompt.text), HumanMessage(content=request))
 
 
 def retry_messages(

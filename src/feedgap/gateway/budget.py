@@ -37,13 +37,17 @@ def most_call_cost(
     tools_chars: int,
     max_output_tokens: int,
     price: ModelPrice,
+    image_tokens: int | None = None,
 ) -> Decimal:
     """The most a call could cost: its estimated input plus the output cap, at full input price.
 
     Cached input is cheaper, but which input the provider will find in its cache isn't known before
-    the call, so the full price is the safe bound.
+    the call, so the full price is the safe bound. `image_tokens` is what one image counts as on the
+    call's model (see `estimate.py`).
     """
-    input_tokens = estimated_input_tokens(messages, tools_chars=tools_chars)
+    input_tokens = estimated_input_tokens(
+        messages, tools_chars=tools_chars, image_tokens=image_tokens
+    )
     return (input_tokens * price.input + max_output_tokens * price.output) / MILLION
 
 

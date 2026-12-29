@@ -34,7 +34,7 @@ pinned for text-only calls (task 1.4).
   reads images, names `FEEDGAP_MODEL_VISION` when it doesn't, and exits 0 either way. Implement it.
   Add the commented `FEEDGAP_MODEL_VISION=groq:qwen/qwen3.8-27b` example to `.env.example`. Verify:
   the tests pass, and every configuration test passes unchanged.
-- [ ] 1.4 First failing tests: a message with an image block is estimated at the model's image tokens
+- [x] 1.4 First failing tests: a message with an image block is estimated at the model's image tokens
   plus the rest by characters; a 30 KB image estimates near 2,100 tokens, not 13,700; a text-only
   shopper call's estimate equals a value recorded before the change (a pinned number). Implement it
   in `gateway/estimate.py`, taking the image tokens from the call's model. Verify: the tests pass,

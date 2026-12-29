@@ -24,7 +24,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 from feedgap.gateway.budget import RunBudget, most_call_cost
 from feedgap.gateway.cache import ResponseCache, cache_key
 from feedgap.gateway.context import CallContext
-from feedgap.gateway.estimate import estimated_input_tokens
+from feedgap.gateway.estimate import estimated_input_tokens, image_tokens_for
 from feedgap.gateway.rate_limit import RateLimiter
 from feedgap.gateway.retry import RetryPolicy, call_with_retries
 from feedgap.models.clients import MAX_OUTPUT_TOKENS, TEMPERATURE
@@ -178,6 +178,7 @@ class Gateway:
             tools_chars=context.tools_chars,
             max_output_tokens=self._max_output_tokens,
             price=price,
+            image_tokens=image_tokens_for(context.model),
         )
         self._budget.check(context.run_id, most)
 
@@ -207,7 +208,11 @@ class Gateway:
         # A cached reply costs nothing, so only a call that will reach the provider is checked.
         self.check_budget(messages, context, price)
         estimate = (
-            estimated_input_tokens(messages, tools_chars=context.tools_chars)
+            estimated_input_tokens(
+                messages,
+                tools_chars=context.tools_chars,
+                image_tokens=image_tokens_for(context.model),
+            )
             + self._max_output_tokens
         )
         waits: list[float] = []

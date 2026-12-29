@@ -1043,7 +1043,7 @@ One entry per real decision: what was chosen, what else was considered, and why.
 
 ## Stage 7: Fixer and Critic
 
-### Fix jobs come from the gap scan (draft)
+### Fix jobs come from the gap scan
 
 - **Chosen:** each `missing`, `invalid_unit` or `implausible` gap from the stage 1 scan is one job,
   (product, field), in product then pack field order. Conflicts aren't jobs.
@@ -1054,7 +1054,7 @@ One entry per real decision: what was chosen, what else was considered, and why.
   (stage 12 links losses to fixes). Every field would mostly re-confirm values already there. In a
   conflict both values are in the listing, so only the merchant knows which is right.
 
-### One forced tool call per Fixer step (draft)
+### One forced tool call per Fixer step
 
 - **Chosen:** the Fixer binds one tool, `submit_answer`, with `tool_choice` set to it. Its
   arguments are a pydantic model: `found`, then `value`, `unit`, `source` and `quote`, or a
@@ -1067,7 +1067,7 @@ One entry per real decision: what was chosen, what else was considered, and why.
   new client path and new replay handling. One message holds the whole listing, so an agent only
   adds calls. A regular expression over free text is fragile.
 
-### The evidence check is code, and runs before the Critic (draft)
+### The evidence check is code, and runs before the Critic
 
 - **Chosen:** four rules, all reported: the quote is in its source (case and whitespace ignored,
   within one bullet point); the number is a whole number token in the quote, compared as a
@@ -1079,7 +1079,7 @@ One entry per real decision: what was chosen, what else was considered, and why.
   claim that fails it never costs a Critic call. The Critic is itself a model. Fuzzy matching would
   let a paraphrase count as evidence.
 
-### The Critic sees the claim, not the Fixer's reasoning (draft)
+### The Critic sees the claim, not the Fixer's reasoning
 
 - **Chosen:** a fresh conversation with `critic/v1`: the field, the claim and the product's title,
   bullets and description. One tool, `submit_verdict(accept, reason)`. A verdict that can't be read
@@ -1090,7 +1090,7 @@ One entry per real decision: what was chosen, what else was considered, and why.
   `FEEDGAP_MODEL_CRITIC` already allows one, and stage 9 compares them. When a verdict is unclear,
   the safe failure is no proposal.
 
-### A LangGraph StateGraph with two rounds (draft)
+### A LangGraph StateGraph with two rounds
 
 - **Chosen:** the nodes `fix`, `check` and `critique`, with conditional edges that route on the
   last answer and the round number. A refused claim gets one more round, which is told every reason
@@ -1103,7 +1103,7 @@ One entry per real decision: what was chosen, what else was considered, and why.
   doubling a job's cost. Keeping round 1 in the conversation lets the Fixer correct the exact claim
   rather than start again.
 
-### The proposals file is the record (draft)
+### The proposals file is the record
 
 - **Chosen:** `data/fixes/proposals.jsonl`, one line per finished job (`format_version: 1`),
   appended and flushed after each. Each line holds the job, outcome, evidence, run and trace IDs,
@@ -1115,7 +1115,7 @@ One entry per real decision: what was chosen, what else was considered, and why.
   is still writing to it. Stage 11 can import the file. One file per job is harder to read as a
   whole.
 
-### Jobs one at a time, the batch cap checked before each job (draft)
+### Jobs one at a time, the batch cap checked before each job
 
 - **Chosen:** each job is one run for the gateway's per-run cap (`FEEDGAP_RUN_BUDGET`). A job
   starts only when the spending so far plus one job's cap still fits under `FEEDGAP_BATCH_BUDGET`,
@@ -1125,7 +1125,7 @@ One entry per real decision: what was chosen, what else was considered, and why.
   at a time keeps the order deterministic. Checking before each call would leave a job half done
   and `error`. The first spec said that; it was changed before task 4.3 was coded.
 
-### No reasoning effort for the Fixer and the Critic (draft)
+### No reasoning effort for the Fixer and the Critic
 
 - **Chosen:** both clients are built for their roles (`fixer`, `critic`) with no reasoning effort,
   whatever `FEEDGAP_REASONING_EFFORT` says.
@@ -1135,7 +1135,7 @@ One entry per real decision: what was chosen, what else was considered, and why.
   separately would be a mistake. A new setting would have no measurement behind it; stage 9 adds
   one per role if it helps.
 
-### Proposals counted against the answer key, with no bar (draft)
+### Proposals counted against the answer key, with no bar
 
 - **Chosen:** `--answer-key` counts right, wrong, missed, right not found, unkeyed and not judged
   (jobs that ended `error`), and lists each wrong proposal. A proposal is wrong if the value differs
@@ -1145,7 +1145,7 @@ One entry per real decision: what was chosen, what else was considered, and why.
   isn't in the text. A threshold needs the rates and human labels that stage 9 adds. Counting
   errors apart keeps a failed call from looking like a careful "not found".
 
-### A dry run that bounds calls, cost and days (draft)
+### A dry run that bounds calls, cost and days
 
 - **Chosen:** `--dry-run` lists the jobs and gives upper bounds: 4 calls a job, each at the output
   cap, with round 2's input counted as twice round 1's, priced with the price file, plus the
@@ -1154,7 +1154,28 @@ One entry per real decision: what was chosen, what else was considered, and why.
 - **Why:** the human approves a live run on the dry run's numbers, so they must be a ceiling, not a
   guess. On the generated feed it shows 32 jobs, at most 128 requests and $0.0698, 2 days.
 
-### Production mapping for the Fixer and Critic (draft)
+### The live runs went before the stage 6 sweep finished
+
+- **Chosen:** run the 32 fix jobs on a day the stage 6 sweep wasn't resumed, by the human's choice,
+  instead of waiting for the sweep to end.
+- **Considered:** waiting for the sweep, as the first plan said.
+- **Why:** both share the free tier's 100 requests a day, and the fix runs needed at most 128. A
+  day given to them delays the sweep by a day but doesn't change its result, while waiting would
+  have held stage 7 for about a week. The plan was changed before the runs.
+
+### The unit-conversion misses are reported, not fixed
+
+- **Chosen:** keep `fixer/v1` and the evidence check as they are. The live run's 4 misses, each a
+  compact millimetre dimension that the Fixer converted to centimetres itself, are written up in the
+  stage doc with two proposed cures: a refusal reason that says what to do, and a `fixer/v2` rule not
+  to convert units.
+- **Considered:** changing the prompt or the reason now; letting the check accept a converted value.
+- **Why:** a prompt change needs an eval run to show it helps, which is stage 9's job, and the
+  stage's spec says to report wrong and missed proposals without changing the prompts. Accepting
+  converted values would make a claim no longer checkable against its own quote. Nothing wrong
+  reached the merchant: the misses cost recall, not correctness.
+
+### Production mapping for the Fixer and Critic
 
 - **Chosen:** a table in the stage doc:
 

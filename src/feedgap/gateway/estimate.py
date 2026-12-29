@@ -14,20 +14,16 @@ image is serialised exactly as before, so text-only estimates don't change by a 
 
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from functools import cache
-from typing import cast
 
 from langchain_core.messages import BaseMessage, messages_to_dict
 
 from feedgap.config.model_ref import ModelRef
 from feedgap.models.clients import CapabilitiesFile, load_capabilities
+from feedgap.models.images import has_images, is_image_block
 
 CHARS_PER_TOKEN = 3
-
-# The content block types that hold an image: OpenAI's `image_url`, which FeedGap sends and Groq
-# reads, and LangChain's standard `image` block, which langchain-groq converts to it.
-IMAGE_BLOCK_TYPES = frozenset({"image_url", "image"})
 
 
 def estimated_input_tokens(
@@ -59,15 +55,6 @@ def _shipped_capabilities() -> CapabilitiesFile:
     return load_capabilities()
 
 
-def is_image_block(block: object) -> bool:
-    """Whether a message content block holds an image."""
-    if not isinstance(block, Mapping):
-        return False
-    # `cast` only tells the type checker what the block holds; it changes nothing at run time.
-    # A content block is a JSON-like dict with string keys.
-    return cast("Mapping[str, object]", block).get("type") in IMAGE_BLOCK_TYPES
-
-
 def _image_count(message: BaseMessage) -> int:
     content = message.content
     if isinstance(content, str):
@@ -77,9 +64,9 @@ def _image_count(message: BaseMessage) -> int:
 
 def _without_images(message: BaseMessage) -> BaseMessage:
     # A message with no image is returned as it is, so its serialisation can't change.
-    content = message.content
-    if isinstance(content, str) or not any(is_image_block(block) for block in content):
+    if not has_images(message):
         return message
+    content = message.content
     kept = [block for block in content if not is_image_block(block)]
     # `model_copy(update=...)` returns a new message with that field replaced; the original stays.
     return message.model_copy(update={"content": kept})

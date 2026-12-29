@@ -15,6 +15,7 @@ from langchain_core.messages.tool import ToolCall
 from openinference.semconv.trace import MessageAttributes, SpanAttributes, ToolCallAttributes
 from opentelemetry.util.types import AttributeValue
 
+from feedgap.models.images import as_block, has_images, image_reference, is_image_block
 from feedgap.shop.agent import Step
 
 Attributes = dict[str, AttributeValue]
@@ -34,7 +35,7 @@ def messages_attributes(prefix: str, messages: Sequence[BaseMessage]) -> Attribu
 def _message_attributes(prefix: str, message: BaseMessage) -> Attributes:
     attributes: Attributes = {
         f"{prefix}.{MessageAttributes.MESSAGE_ROLE}": _ROLES.get(message.type, message.type),
-        f"{prefix}.{MessageAttributes.MESSAGE_CONTENT}": message.text,
+        f"{prefix}.{MessageAttributes.MESSAGE_CONTENT}": _content_text(message),
     }
     if isinstance(message, AIMessage):
         for index, call in enumerate(message.tool_calls):
@@ -44,6 +45,27 @@ def _message_attributes(prefix: str, message: BaseMessage) -> Attributes:
     if isinstance(message, ToolMessage):
         attributes[f"{prefix}.{MessageAttributes.MESSAGE_TOOL_CALL_ID}"] = message.tool_call_id
     return attributes
+
+
+def _content_text(message: BaseMessage) -> str:
+    """The message's text, with each image written by reference (stage 8).
+
+    A message with no image gives `message.text`, as before. In one with images, each text block
+    and each image becomes a line, in order; an image's line names its path, size and SHA-256, so no
+    base64 data reaches a span.
+    """
+    if not has_images(message) or isinstance(message.content, str):
+        return message.text
+    lines: list[str] = []
+    for block in message.content:
+        typed = as_block(block)
+        if typed is None:
+            lines.append(str(block))
+        elif is_image_block(typed):
+            lines.append(image_reference(typed))
+        elif typed.get("type") == "text":
+            lines.append(str(typed.get("text", "")))
+    return "\n".join(lines)
 
 
 def _tool_call_attributes(prefix: str, call: ToolCall) -> Attributes:

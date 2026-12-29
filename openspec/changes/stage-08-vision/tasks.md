@@ -39,7 +39,7 @@ pinned for text-only calls (task 1.4).
   shopper call's estimate equals a value recorded before the change (a pinned number). Implement it
   in `gateway/estimate.py`, taking the image tokens from the call's model. Verify: the tests pass,
   and every gateway, shopper and swarm test passes unchanged.
-- [ ] 1.5 First failing tests: in span attributes an image block becomes
+- [x] 1.5 First failing tests: in span attributes an image block becomes
   `[image <path>, <bytes> bytes, sha256 <hex>]` and no span attribute holds base64 data; text messages
   are recorded as before. Implement it in `telemetry/attributes.py`. Verify: the tests pass, with
   spans checked in memory.

@@ -121,7 +121,7 @@ runner labels (task 3.3).
   stated): run `feedgap fix data/generated/feed.jsonl --limit 3 --answer-key
   data/generated/answer_key.json`. Verify: 3 jobs in the file, a trace per job, and the summary's
   counts. Report any `tool_use_failed` and propose, without making, a change for it.
-- [ ] 5.2 With the human's approval: run all 32 jobs with `--answer-key`, resuming across days if
+- [x] 5.2 With the human's approval: run all 32 jobs with `--answer-key`, resuming across days if
   the daily limit stops it. Verify: every job is in the file, and the summary and the `--report`
   output are saved in the scratchpad. Report the wrong proposals one by one, without changing the
   prompts.

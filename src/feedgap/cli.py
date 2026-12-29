@@ -28,7 +28,7 @@ from feedgap.losses.report import (
     losses_report,
     read_truth,
 )
-from feedgap.models.clients import chat_model_for
+from feedgap.models.clients import VISION_SETTING, chat_model_for, load_capabilities
 from feedgap.packs.pack import load_packs
 from feedgap.personas.loader import PersonaError, load_persona
 from feedgap.pricing.prices import load_shipped_prices
@@ -130,15 +130,31 @@ def check() -> None:
 
 
 def describe(settings: Settings) -> list[str]:
-    """One line per role: its name, its model and whether its provider has a key."""
+    """One line per role: its name, its model and whether its provider has a key.
+
+    The `vision` line also says whether its model reads images (stage 8). One that doesn't is only
+    a warning here: the shopper and the text fix pass need no vision model, and `fix --images`
+    refuses to start on its own.
+    """
     rows = [("default", settings.default_model)] + [
         (role.value, model) for role, model in settings.models.items()
     ]
-    return [
-        f"{name:<8} {f'{model.provider}:{model.model_id}':<40} "
-        f"{'key present' if model.provider in settings.api_keys else 'key missing'}"
-        for name, model in rows
-    ]
+    capabilities = load_capabilities()
+    lines: list[str] = []
+    for name, model in rows:
+        line = (
+            f"{name:<8} {f'{model.provider}:{model.model_id}':<40} "
+            f"{'key present' if model.provider in settings.api_keys else 'key missing'}"
+        )
+        if name == Role.VISION.value:
+            line += (
+                ", reads images"
+                if capabilities.reads_images(model)
+                else f", reads no images: image fix runs refuse to start until {VISION_SETTING} "
+                "names a model that does"
+            )
+        lines.append(line)
+    return lines
 
 
 @data_app.command("generate")

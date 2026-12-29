@@ -30,7 +30,7 @@ pinned for text-only calls (task 1.4).
   fails with a message naming `vision`, the model, `FEEDGAP_MODEL_VISION` and
   `groq:qwen/qwen3.8-27b`; on Qwen it builds, with no network. Other roles are unchecked. Implement
   the check in `chat_model_for`. Verify: the tests pass.
-- [ ] 1.3 First failing tests: `feedgap config check` says on the `vision` line whether its model
+- [x] 1.3 First failing tests: `feedgap config check` says on the `vision` line whether its model
   reads images, names `FEEDGAP_MODEL_VISION` when it doesn't, and exits 0 either way. Implement it.
   Add the commented `FEEDGAP_MODEL_VISION=groq:qwen/qwen3.8-27b` example to `.env.example`. Verify:
   the tests pass, and every configuration test passes unchanged.

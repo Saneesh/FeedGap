@@ -73,3 +73,50 @@ def test_check_shows_a_set_reasoning_effort(monkeypatch: pytest.MonkeyPatch) -> 
     assert result.exit_code == 0, result.output
     assert "high" in result.stdout
     assert "provider default" not in result.stdout
+
+
+# The vision line (stage 8): whether the vision role's model reads images. A model that doesn't is
+# a warning, not a failure, since the shopper and the text fix pass need no vision model.
+
+
+def _vision_line(stdout: str) -> str:
+    return next(line for line in stdout.splitlines() if line.startswith("vision "))
+
+
+def test_check_says_the_default_model_reads_no_images_and_still_exits_0(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "groq:openai/gpt-oss-20b")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test-secret")
+
+    result = runner.invoke(app, ["config", "check"])
+
+    assert result.exit_code == 0, result.output
+    line = _vision_line(result.stdout)
+    assert "reads no images" in line
+    assert "FEEDGAP_MODEL_VISION" in line
+    assert "image fix runs refuse to start" in line
+
+
+def test_check_says_a_vision_model_reads_images(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "groq:openai/gpt-oss-20b")
+    monkeypatch.setenv("FEEDGAP_MODEL_VISION", "groq:qwen/qwen3.8-27b")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test-secret")
+
+    result = runner.invoke(app, ["config", "check"])
+
+    assert result.exit_code == 0, result.output
+    line = _vision_line(result.stdout)
+    assert "groq:qwen/qwen3.8-27b" in line
+    assert "reads images" in line
+    assert "reads no images" not in line
+
+
+def test_only_the_vision_line_talks_about_images(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FEEDGAP_DEFAULT_MODEL", "groq:openai/gpt-oss-20b")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test-secret")
+
+    result = runner.invoke(app, ["config", "check"])
+
+    other = [line for line in result.stdout.splitlines() if not line.startswith("vision ")]
+    assert not any("images" in line for line in other)

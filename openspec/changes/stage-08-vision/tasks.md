@@ -62,7 +62,7 @@ pinned for text-only calls (task 1.4).
   `image` as a source in an image job and refuses it in a text job; the calls record `fixer/v2`.
   Implement it in `fix/fixer.py` and `fix/claim.py`. Verify: the tests pass, and every stage 7 Fixer
   test passes unchanged.
-- [ ] 2.4 First failing tests: a quote from `image` passes only within one transcript line, after
+- [x] 2.4 First failing tests: a quote from `image` passes only within one transcript line, after
   lowercasing and collapsing whitespace; a quote across two lines fails, saying it isn't in any one
   line of the image's transcript; `Depth 63.5 cm` quoted for the width fails naming the depth.
   Implement it in `fix/evidence.py`. Verify: the tests pass, and every stage 7 evidence test passes

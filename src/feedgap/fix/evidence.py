@@ -10,6 +10,9 @@ Each rule catches one way a model invents evidence (design.md, decision 3):
 
 Each rule returns None when the claim passes it, or the reason it fails, written for the Fixer to
 read in round 2. `check_claim` runs them all and keeps every reason, so one round can fix them all.
+
+In an image job (stage 8) the claim may quote the spec image's transcript, source `image`. Rule 1
+then looks for the quote within one line of the transcript; the other rules are unchanged.
 """
 
 import re
@@ -17,7 +20,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from feedgap.catalog.product import Product
-from feedgap.fix.claim import SOURCES, Answer, Claim, NotFound
+from feedgap.fix.claim import IMAGE_JOB_SOURCES, IMAGE_SOURCE, SOURCES, Answer, Claim, NotFound
+from feedgap.fix.vision import Transcript
 from feedgap.packs.pack import CategoryPack, FieldSpec
 from feedgap.packs.units import convert, kind_of, plain
 from feedgap.scan.text_values import find_values
@@ -39,14 +43,21 @@ class CheckResult:
         return not self.reasons
 
 
-def check_claim(answer: Answer, product: Product, pack: CategoryPack, field: str) -> CheckResult:
+def check_claim(
+    answer: Answer,
+    product: Product,
+    pack: CategoryPack,
+    field: str,
+    transcript: Transcript | None = None,
+) -> CheckResult:
     """Run every rule on the Fixer's answer for `field`, keeping each failure's reason in rule
-    order. A not found answer has nothing to check, so it passes."""
+    order. A not found answer has nothing to check, so it passes. `transcript` is the image's, in
+    an image job; without it, `image` is not a source."""
     if isinstance(answer, NotFound):
         return CheckResult(reasons=())
     spec = pack.field(field)
     found = (
-        quote_reason(answer, product),
+        quote_reason(answer, product, transcript),
         number_reason(answer),
         unit_reason(answer, spec),
         other_field_reason(answer, spec, pack),
@@ -54,16 +65,24 @@ def check_claim(answer: Answer, product: Product, pack: CategoryPack, field: str
     return CheckResult(reasons=tuple(reason for reason in found if reason))
 
 
-def quote_reason(claim: Claim, product: Product) -> str | None:
+def quote_reason(
+    claim: Claim, product: Product, transcript: Transcript | None = None
+) -> str | None:
     """Rule 1: the quote appears in its source, ignoring case and runs of whitespace.
 
     A bullets quote must sit within one bullet point, so joining two bullets can't make a quote.
+    An image quote must sit within one line of the transcript, one table row, for the same reason.
     """
-    if claim.source not in SOURCES:
-        return f"{claim.source!r} isn't a source; use {', '.join(SOURCES[:-1])} or {SOURCES[-1]}."
+    sources = SOURCES if transcript is None else IMAGE_JOB_SOURCES
+    if claim.source not in sources:
+        return f"{claim.source!r} isn't a source; use {', '.join(sources[:-1])} or {sources[-1]}."
     quote = _normal(claim.quote)
     if not quote:
         return "The quote is empty."
+    if claim.source == IMAGE_SOURCE and transcript is not None:
+        if any(quote in _normal(line) for line in transcript.text.splitlines()):
+            return None
+        return f"The quote {claim.quote!r} isn't in any one line of the image's transcript."
     if claim.source == "bullets":
         if any(quote in _normal(bullet) for bullet in product.bullets):
             return None

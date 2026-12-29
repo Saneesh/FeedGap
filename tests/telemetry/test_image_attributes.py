@@ -78,3 +78,19 @@ def test_no_span_attribute_holds_the_base64_data() -> None:
     assert not any(DATA[:200] in value for value in values)
     assert any(SHA in value for value in values)
     assert any("images/DW-010.png" in value for value in values)
+
+
+def test_a_standard_block_with_a_data_url_is_written_the_same_way() -> None:
+    # The form `fix/vision.py` sends: a standard image block whose `url` is a data URL.
+    block = {
+        "type": "image",
+        "url": f"data:image/png;base64,{DATA}",
+        "mime_type": "image/png",
+        "extras": {"path": "images/DW-010.png"},
+    }
+
+    attributes = messages_attributes(PREFIX, [HumanMessage([block])])
+
+    assert _content(attributes, 0) == (
+        f"[image images/DW-010.png, {len(IMAGE)} bytes, sha256 {SHA}]"
+    )

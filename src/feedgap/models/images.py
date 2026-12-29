@@ -53,14 +53,18 @@ def image_path(block: Mapping[str, object]) -> str | None:
 
 
 def image_bytes(block: Mapping[str, object]) -> bytes:
-    """The image's bytes, decoded from the block's base64 data or its `data:` URL."""
+    """The image's bytes, decoded from the block's base64 data or its `data:` URL.
+
+    The `base64` and `url` keys are LangChain's standard image block, `image_url` is OpenAI's.
+    """
     encoded = block.get("base64")
-    if not isinstance(encoded, str):
-        image_url = as_block(block.get("image_url"))
-        url = image_url.get("url") if image_url else None
-        # A data URL is `data:<mime type>;base64,<data>`; everything after the first comma is data.
-        encoded = url.partition(",")[2] if isinstance(url, str) else ""
-    return base64.b64decode(encoded)
+    if isinstance(encoded, str):
+        return base64.b64decode(encoded)
+    # A standard block may hold a `url`; an `image_url` block holds it one level down.
+    image_url = as_block(block.get("image_url"))
+    url = image_url.get("url") if image_url else block.get("url")
+    # A data URL is `data:<mime type>;base64,<data>`; everything after the first comma is data.
+    return base64.b64decode(url.partition(",")[2]) if isinstance(url, str) else b""
 
 
 def _sha256(data: bytes) -> str:

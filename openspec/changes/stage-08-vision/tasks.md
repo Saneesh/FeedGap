@@ -51,7 +51,7 @@ pinned for text-only calls (task 1.4).
   names no field; `image_critic/v1` says to judge only against the image; `fixer/v2` says what
   `fixer/v1` says and adds the `image` source. Write the three files. Verify: the tests pass, and
   `fixer/v1` is unchanged (its file's hash is pinned).
-- [ ] 2.2 First failing tests: in `src/feedgap/fix/vision.py`, a job's image is the product's first
+- [x] 2.2 First failing tests: in `src/feedgap/fix/vision.py`, a job's image is the product's first
   image resolved against the feed's folder; a product with no image, or a missing file, gives a
   reason naming it; the transcription messages are the prompt and one image block as a
   `data:image/png;base64,...` URL, with no text from the job, the feed line or the answer key; a

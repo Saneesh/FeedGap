@@ -121,6 +121,10 @@ already says so).
   safe failure is the same either way: no proposal.
 - **Alternatives:** JSON mode, which Groq documents with images (a new client path, and replay of a
   new kind of reply); always `auto` (it may answer in text more often, losing proposals).
+- **Probe result (2026-12-30):** Groq accepted the forced tool with an image. One request on
+  `qwen/qwen3.8-27b`, the image Critic judging DW-031's width (48.5 cm) against its spec image: HTTP
+  200, one `submit_verdict` call, accept with the right reason, 2,347 input and 67 output tokens,
+  $0.00215. `IMAGE_CRITIC_FORCES_TOOL` stays `True`; the `auto` request was not needed.
 
 ### 5. Image jobs come from the text pass's results
 

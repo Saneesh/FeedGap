@@ -120,7 +120,7 @@ pinned for text-only calls (task 1.4).
 
 ## 5. Probe, live runs and docs
 
-- [ ] 5.1 With the human's approval (model and caps stated): one image Critic call on Qwen with the
+- [x] 5.1 With the human's approval (model and caps stated): one image Critic call on Qwen with the
   tool forced, on one spec image, at most 2 requests. If Groq accepts it, keep the forced setting; if
   it refuses with a 400, switch the setting to `auto`. Record the result in design decision 4 and
   verify with the task 2.5 tests.

@@ -38,8 +38,9 @@ IMAGE_CRITIC_PROMPT_ID = "image_critic/v1"
 IMAGE_CRITIC_MODEL_ROLE = Role.VISION
 IMAGE_CRITIC_RECORD_ROLE = "critic"
 # Whether the image Critic is made to call `submit_verdict` (True), or left to choose ("auto").
-# Groq documents tool calls with images only with "auto"; the live probe (task 5.1) sets this. With
-# "auto" a reply with no tool call is a reject, so either way the safe failure is no proposal.
+# Groq documents tool calls with images only with "auto", but the live probe (task 5.1, design.md
+# decision 4) found it accepts a forced tool with an image, so the verdict is forced. With "auto" a
+# reply with no tool call would be a reject, so either way the safe failure is no proposal.
 IMAGE_CRITIC_FORCES_TOOL = True
 
 

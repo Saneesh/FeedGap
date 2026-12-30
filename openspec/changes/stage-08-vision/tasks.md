@@ -128,7 +128,7 @@ pinned for text-only calls (task 1.4).
   --answer-key data/generated/answer_key.json`. Verify: 3 jobs in the image file, a trace per job
   with the transcription first, and the summary's counts. Report any `tool_use_failed` and the
   reasoning tokens by role.
-- [ ] 5.3 With the human's approval: run all 24 image jobs with `--answer-key`, resuming across days
+- [x] 5.3 With the human's approval: run all 24 image jobs with `--answer-key`, resuming across days
   if a daily limit stops it. Verify: every job is in the file, and the summary and the `--report`
   output are saved in the scratchpad. Report the wrong proposals one by one, and each
   `missing_nowhere` job's outcome, without changing the prompts.

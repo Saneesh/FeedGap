@@ -89,7 +89,7 @@ pinned for text-only calls (task 1.4).
   image path and the transcript, and its transcription call comes first in round 1; a version 1 file
   reads with every line as `text`; resume works per file. Implement it in `fix/proposals.py`.
   Verify: the tests pass, and stage 7's `data/fixes/proposals.jsonl` still reads.
-- [ ] 3.4 First failing tests: image jobs are the text results' `not_found` jobs in their order; a
+- [x] 3.4 First failing tests: image jobs are the text results' `not_found` jobs in their order; a
   `proposed`, `rejected` or `error` job, or one missing from the file, makes none; on the default
   catalog with stage 7's results there are 24. Implement it in `fix/jobs.py`. Verify: the tests
   pass.

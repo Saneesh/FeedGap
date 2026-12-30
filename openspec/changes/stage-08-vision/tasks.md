@@ -124,7 +124,7 @@ pinned for text-only calls (task 1.4).
   tool forced, on one spec image, at most 2 requests. If Groq accepts it, keep the forced setting; if
   it refuses with a 400, switch the setting to `auto`. Record the result in design decision 4 and
   verify with the task 2.5 tests.
-- [ ] 5.2 With the human's approval: run `feedgap fix data/generated/feed.jsonl --images --limit 3
+- [x] 5.2 With the human's approval: run `feedgap fix data/generated/feed.jsonl --images --limit 3
   --answer-key data/generated/answer_key.json`. Verify: 3 jobs in the image file, a trace per job
   with the transcription first, and the summary's counts. Report any `tool_use_failed` and the
   reasoning tokens by role.

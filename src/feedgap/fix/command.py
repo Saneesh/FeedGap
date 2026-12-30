@@ -3,6 +3,10 @@
 Everything that can be wrong (the feed, its merchants, the settings, the proposals file) is checked
 before the first model call, so a mistake never costs one. Jobs run one at a time: on the free
 tier, the daily request limit sets the pace, not concurrency (design.md, decision 9).
+
+`--images` (stage 8) is the image pass: it reads the text pass's results and runs each job the text
+pass ended `not_found`, with the spec image transcribed first, into its own file. It also checks,
+before any call, that the text results exist and that the `vision` role's model reads images.
 """
 
 from collections.abc import Mapping
@@ -14,25 +18,30 @@ import typer
 
 from feedgap.catalog.product import Product
 from feedgap.config.errors import ConfigError
-from feedgap.config.settings import load_settings
+from feedgap.config.roles import Role
+from feedgap.config.settings import Settings, load_settings
 from feedgap.feed.identity import single_merchant
 from feedgap.feed.jsonl import FeedError, import_feed
 from feedgap.fix.claim import Claim
 from feedgap.fix.critic import critic_messages
 from feedgap.fix.fixer import fixer_messages
-from feedgap.fix.jobs import FixJob, fix_jobs
+from feedgap.fix.jobs import FixJob, fix_jobs, image_jobs
 from feedgap.fix.loop import (
     MAX_ROUNDS,
+    ImageRoles,
     JobResult,
     Outcome,
     RoleModel,
+    image_role_models,
     role_models,
     run_fix_job,
     submit_answer_tool,
     submit_verdict_tool,
 )
 from feedgap.fix.proposals import (
+    DEFAULT_IMAGE_PROPOSALS,
     DEFAULT_PROPOSALS,
+    ProposalLine,
     ProposalsError,
     append_result,
     done_jobs,
@@ -43,7 +52,7 @@ from feedgap.gateway.budget import most_call_cost
 from feedgap.gateway.build import build_gateway
 from feedgap.gateway.retry import RateLimited
 from feedgap.gateway.settings import GatewaySettings, load_gateway_settings
-from feedgap.models.clients import MAX_OUTPUT_TOKENS, chat_model_for
+from feedgap.models.clients import MAX_OUTPUT_TOKENS, chat_model_for, check_role_capabilities
 from feedgap.packs.pack import CategoryPack, load_packs
 from feedgap.packs.units import plain
 from feedgap.pricing.cost import decimal_text, total_cost
@@ -60,8 +69,12 @@ def fix(
         Path | None, typer.Argument(help="The JSON Lines feed to find missing values for.")
     ] = None,
     out: Annotated[
-        Path, typer.Option(help="The proposals file, appended to and resumed from.")
-    ] = DEFAULT_PROPOSALS,
+        Path | None,
+        typer.Option(
+            help=f"The proposals file, appended to and resumed from (default: {DEFAULT_PROPOSALS}, "
+            f"or {DEFAULT_IMAGE_PROPOSALS} with --images)."
+        ),
+    ] = None,
     limit: Annotated[
         int | None, typer.Option(min=1, help="Run only this many of the jobs not done yet.")
     ] = None,
@@ -76,6 +89,17 @@ def fix(
         Path | None,
         typer.Option(help="Print the outcomes and costs of a proposals file; call no model."),
     ] = None,
+    images: Annotated[
+        bool,
+        typer.Option(
+            "--images",
+            help="Read the spec image for each job the text pass ended not found. Also calls the "
+            "vision model.",
+        ),
+    ] = False,
+    text_results: Annotated[
+        Path, typer.Option(help="With --images: the text pass's proposals file to take jobs from.")
+    ] = DEFAULT_PROPOSALS,
 ) -> None:
     """Propose each missing value from the listing's text. Calls the fixer and critic models."""
     if report is not None:
@@ -88,18 +112,26 @@ def fix(
         _fail("Give a feed to fix, or --report with a proposals file.")
     if not feed.is_file():
         _fail(f"There is no feed at {feed}. Run `feedgap data generate` to make one.")
+    if out is None:
+        out = DEFAULT_IMAGE_PROPOSALS if images else DEFAULT_PROPOSALS
     packs = load_packs()
+    image_roles: ImageRoles | None = None
     try:
         products = import_feed(feed)
         # A fix run is for one merchant's feed, as a shopper run is.
         single_merchant(products)
+        text_lines = _text_results(text_results, feed) if images else ()
         lines = read_proposals(out)
         key = read_answer_key(answer_key) if answer_key else None
         settings = load_settings()
         gateway_settings = load_gateway_settings()
         telemetry_settings = load_telemetry_settings()
         # Building the clients sends no request; it fails here for a provider with no client yet.
-        fixer, critic = role_models(settings, chat_model_for)
+        if images:
+            image_roles = _image_roles(settings)
+            fixer, critic = image_roles.fixer, image_roles.critic
+        else:
+            fixer, critic = role_models(settings, chat_model_for)
     except FeedError as error:
         _fail(str(error))
     except (ProposalsError, AnswerKeyError) as error:
@@ -107,10 +139,15 @@ def fix(
     except ConfigError as error:
         _fail("\n".join(["Configuration problems:", *(f"  - {p}" for p in error.problems)]))
     by_id = {product.product_id: product for product in products}
+    jobs = image_jobs(text_lines) if images else fix_jobs(products, packs)
+    _check_in_feed(jobs, by_id, text_results)
     done = done_jobs(lines)
-    waiting = [job for job in fix_jobs(products, packs) if _key(job) not in done]
+    waiting = [job for job in jobs if _key(job) not in done]
     todo = waiting[:limit] if limit else waiting
     prices = load_shipped_prices()
+    image = image_roles.image_pass(feed) if image_roles else None
+    if dry_run and image_roles is not None:
+        _fail("A dry run of the image pass isn't available yet.")
     if dry_run:
         products_of = [by_id[job.product_id] for job in todo]
         typer.echo(
@@ -119,9 +156,13 @@ def fix(
             )
         )
         return
-    typer.echo("\n".join(_header(len(todo), len(done), out, fixer, critic, gateway_settings)))
+    header = _header(len(todo), len(done), out, fixer, critic, gateway_settings)
+    if image_roles is not None:
+        header = _image_header(header, text_results, image_roles)
+    typer.echo("\n".join(header))
     # The run's cap can only be kept when every call's cost is known.
-    priced = all(prices.price_for(role.ref.provider, role.ref.model_id) for role in (fixer, critic))
+    called = (fixer, critic) if image is None else (fixer, critic, image.transcriber, image.critic)
+    priced = all(prices.price_for(role.ref.provider, role.ref.model_id) for role in called)
     tracing = setup_tracing(telemetry_settings)
     results: list[JobResult] = []
     stop: str | None = None
@@ -144,10 +185,12 @@ def fix(
                     gateway=gateway,
                     prices=prices,
                     tracer=tracer,
+                    image=image,
                 )
             except RateLimited as limited:
                 # The job in progress isn't written, so running again redoes it.
-                stop = f"{limited}\nFinish it later with: feedgap fix {feed} --out {out}"
+                again = _again(feed, out, text_results if images else None)
+                stop = f"{limited}\nFinish it later with: {again}"
                 break
             append_result(out, result)
             results.append(result)
@@ -162,6 +205,45 @@ def fix(
         typer.echo("\n".join(key_lines(compare_with_key(read_proposals(out), key))))
     if stop:
         _fail(stop)
+
+
+def _text_results(path: Path, feed: Path) -> tuple[ProposalLine, ...]:
+    """The text pass's lines, for `--images`; fails before any call when there are none."""
+    if not path.is_file():
+        _fail(
+            f"There are no text results at {path}. Run `feedgap fix {feed}` first: the image "
+            "pass takes the jobs it ended not found."
+        )
+    return read_proposals(path)
+
+
+def _image_roles(settings: Settings) -> ImageRoles:
+    """The image pass's roles. The vision role is checked here too, so the check holds whatever
+    builds the clients (the tests pass fakes)."""
+    check_role_capabilities(Role.VISION, settings.models[Role.VISION])
+    return image_role_models(settings, chat_model_for)
+
+
+def _check_in_feed(
+    jobs: tuple[FixJob, ...], by_id: Mapping[str, Product], text_results: Path
+) -> None:
+    """Every job's product must be in the feed: text results from another feed fail here."""
+    missing = sorted({job.product_id for job in jobs if job.product_id not in by_id})
+    if missing:
+        _fail(
+            f"The text results at {text_results} name products this feed doesn't have: "
+            f"{', '.join(missing)}. Give the feed they were made from."
+        )
+
+
+def _again(feed: Path, out: Path, text_results: Path | None) -> str:
+    """The command that resumes this run."""
+    if text_results is None:
+        return f"feedgap fix {feed} --out {out}"
+    command = f"feedgap fix {feed} --images --out {out}"
+    if text_results != DEFAULT_PROPOSALS:
+        command += f" --text-results {text_results}"
+    return command
 
 
 def dry_run_lines(
@@ -262,6 +344,24 @@ def _header(
         f"Fixer:   {_model(fixer)}, prompt {fixer.prompt.id}",
         f"Critic:  {_model(critic)}, prompt {critic.prompt.id}",
         f"Caps:    ${run_budget} per job, ${batch_budget} per run",
+    ]
+
+
+def _image_header(header: list[str], text_results: Path, roles: ImageRoles) -> list[str]:
+    """The text pass's header, named as an image run, with the vision model and its prompts."""
+    first, *rest = header
+    vision = (
+        f"Vision:  {_model(roles.transcriber)}, prompts {roles.transcriber.prompt.id}, "
+        f"{roles.image_critic.prompt.id}"
+    )
+    fixer, critic, caps = rest
+    return [
+        f"Image {first[0].lower()}{first[1:]}",
+        f"Text results: {text_results}",
+        vision,
+        fixer,
+        f"{critic}, for claims from the listing's text",
+        caps,
     ]
 
 

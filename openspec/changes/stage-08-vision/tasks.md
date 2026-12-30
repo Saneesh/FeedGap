@@ -96,7 +96,7 @@ pinned for text-only calls (task 1.4).
 
 ## 4. `feedgap fix --images`
 
-- [ ] 4.1 First failing tests: `--images` runs the image jobs from `--text-results` into `--out`
+- [x] 4.1 First failing tests: `--images` runs the image jobs from `--text-results` into `--out`
   (default `data/fixes/image_proposals.jsonl`), with `--limit`, resume, the budgets and the
   daily-limit stop as in the text pass; before any call it fails, exiting non-zero, when the text
   results file is missing (saying to run `feedgap fix FEED` first) or unreadable, or the `vision`

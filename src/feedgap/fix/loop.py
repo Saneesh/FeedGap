@@ -59,6 +59,7 @@ from feedgap.fix.claim import IMAGE_SOURCE, Answer, Claim, NotFound
 from feedgap.fix.critic import (
     CRITIC_PROMPT_ID,
     IMAGE_CRITIC_FORCES_TOOL,
+    IMAGE_CRITIC_PROMPT_ID,
     IMAGE_CRITIC_RECORD_ROLE,
     SUBMIT_VERDICT,
     SubmitVerdict,
@@ -70,6 +71,7 @@ from feedgap.fix.critic import (
 )
 from feedgap.fix.evidence import CheckResult, check_claim
 from feedgap.fix.fixer import (
+    FIXER_IMAGE_PROMPT_ID,
     FIXER_PROMPT_ID,
     SUBMIT_ANSWER,
     Unreadable,
@@ -80,6 +82,7 @@ from feedgap.fix.fixer import (
 )
 from feedgap.fix.jobs import FixJob
 from feedgap.fix.vision import (
+    TRANSCRIBER_PROMPT_ID,
     NoImage,
     SpecImage,
     Transcript,
@@ -206,6 +209,46 @@ def role_models(
             model=chat_model(Role.CRITIC, without_effort),
             ref=settings.models[Role.CRITIC],
             prompt=load_prompt(CRITIC_PROMPT_ID),
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class ImageRoles:
+    """An image job's four roles: the Fixer on `fixer/v2`, the stage 7 Critic for text claims,
+    and, on the vision role's one model, the transcription and the image Critic."""
+
+    fixer: RoleModel
+    critic: RoleModel
+    transcriber: RoleModel
+    image_critic: RoleModel
+
+    def image_pass(self, feed: Path) -> ImagePass:
+        """The image side of a job on `feed`'s products."""
+        return ImagePass(feed=feed, transcriber=self.transcriber, critic=self.image_critic)
+
+
+def image_role_models(
+    settings: Settings,
+    chat_model: Callable[[Role, Settings], BaseChatModel] = chat_model_for,
+) -> ImageRoles:
+    """The roles of an image job, built as `role_models` builds the text job's, with no effort.
+
+    The vision client is built once, for both the transcription and the image Critic. Building it
+    fails, before any call, when the vision role's model reads no images (`chat_model_for`).
+    """
+    fixer, critic = role_models(settings, chat_model)
+    without_effort = replace(settings, reasoning_effort=None)
+    vision = chat_model(Role.VISION, without_effort)
+    vision_ref = settings.models[Role.VISION]
+    return ImageRoles(
+        fixer=replace(fixer, prompt=load_prompt(FIXER_IMAGE_PROMPT_ID)),
+        critic=critic,
+        transcriber=RoleModel(
+            model=vision, ref=vision_ref, prompt=load_prompt(TRANSCRIBER_PROMPT_ID)
+        ),
+        image_critic=RoleModel(
+            model=vision, ref=vision_ref, prompt=load_prompt(IMAGE_CRITIC_PROMPT_ID)
         ),
     )
 

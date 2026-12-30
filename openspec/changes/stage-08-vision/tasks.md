@@ -106,7 +106,7 @@ pinned for text-only calls (task 1.4).
   requests, the free-tier days at `FEEDGAP_RATE_RPD`, and the vision tokens; the cost bound counts
   images at their image tokens; with stage 7's results it lists 24 jobs, at most 72 vision and 48
   fixer requests; it calls no model and writes nothing. Implement it. Verify: the tests pass.
-- [ ] 4.3 First failing tests: with `--answer-key`, an image job counts the value as stated when the
+- [x] 4.3 First failing tests: with `--answer-key`, an image job counts the value as stated when the
   sources include `image` or a text source; a `missing_nowhere` job that ends `proposed` counts as
   wrong and is listed; the text pass's counts are unchanged. Implement it in `fix/report.py`.
   Verify: the tests pass.

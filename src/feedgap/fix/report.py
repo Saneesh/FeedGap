@@ -5,6 +5,9 @@ alone, only a value the title, bullets or description states can honestly be pro
 for any other is a hallucination that got past the evidence check and the Critic, even when its
 number happens to be right (design.md, decision 11). These are counts, not a bar: stage 9 turns
 them into rates and sets one.
+
+In the image pass (stage 8) the spec image is a source too, so a value the key says the image
+states counts as stated there. A value stated nowhere (`missing_nowhere`) is never right to propose.
 """
 
 from collections.abc import Callable, Iterable
@@ -18,6 +21,8 @@ from feedgap.pricing.cost import decimal_text, total_cost
 from feedgap.synth.answer_key import AnswerKey, KeyEntry
 
 TEXT_SOURCES = ("title", "bullets", "description")
+# What the image pass can read: the listing's text and the spec image.
+IMAGE_PASS_SOURCES = (*TEXT_SOURCES, "image")
 _REFUSED = ("not_found", "rejected")
 
 
@@ -54,7 +59,7 @@ def compare_with_key(lines: Iterable[ProposalLine], key: AnswerKey) -> KeyCompar
                 counts["wrong"] += 1
                 wrong.append(f"{line.product_id} {line.field}: {problem}")
         elif line.outcome in _REFUSED:
-            counts["missed" if _in_text(entry) else "right_not_found"] += 1
+            counts["missed" if _stated(entry, line) else "right_not_found"] += 1
     return KeyComparison(**counts, not_judged=not_judged, wrong_lines=tuple(wrong))
 
 
@@ -73,9 +78,10 @@ def key_lines(result: KeyComparison) -> list[str]:
 def _proposal_problem(line: ProposalLine, entry: KeyEntry) -> str | None:
     """Why a proposal is wrong, or None when it is the true value and the text states it."""
     proposed = f"proposed {plain(line.value or Decimal(0))} {line.unit}"
-    if not _in_text(entry):
+    if not _stated(entry, line):
         where = ", ".join(entry.sources) or "nowhere"
-        return f"{proposed}, but the text doesn't state it (it is in: {where})"
+        readable = "the image pass's sources don't" if line.pass_ == "image" else "the text doesn't"
+        return f"{proposed}, but {readable} state it (it is in: {where})"
     try:
         value = convert(line.value or Decimal(0), line.unit or "", entry.unit)
     except UnitError:
@@ -85,8 +91,10 @@ def _proposal_problem(line: ProposalLine, entry: KeyEntry) -> str | None:
     return None
 
 
-def _in_text(entry: KeyEntry) -> bool:
-    return any(source in TEXT_SOURCES for source in entry.sources)
+def _stated(entry: KeyEntry, line: ProposalLine) -> bool:
+    """Whether the line's pass could read the value: the text, plus the image in the image pass."""
+    readable = IMAGE_PASS_SOURCES if line.pass_ == "image" else TEXT_SOURCES
+    return any(source in readable for source in entry.sources)
 
 
 def cost_report(lines: Iterable[ProposalLine]) -> list[str]:

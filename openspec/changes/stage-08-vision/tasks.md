@@ -134,7 +134,7 @@ pinned for text-only calls (task 1.4).
   `missing_nowhere` job's outcome, without changing the prompts.
 - [x] 5.4 Update `docs/ROADMAP.md`: stage 8 reads spec images; the Amazon Berkeley Objects realism
   check (text and photos) moves to stage 9's row. Verify: the stages table reads that way.
-- [ ] 5.5 Write `docs/stages/08-vision.md`: what the stage adds and why the problem needs each piece,
+- [x] 5.5 Write `docs/stages/08-vision.md`: what the stage adds and why the problem needs each piece,
   the flow (Mermaid), the transcript as evidence, capabilities per role, the live results with cost
   by role and model, the production mapping, Try it, Left out on purpose, and an exercise.
 - [x] 5.6 Add a "Stage 8: Vision and model per role" section to `docs/decisions.md`, one entry for

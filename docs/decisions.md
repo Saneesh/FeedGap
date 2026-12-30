@@ -1333,7 +1333,8 @@ One entry per real decision: what was chosen, what else was considered, and why.
 ### The live image runs shared the sweep's daily requests
 
 - **Chosen:** run the image jobs on 2026-12-30, the same day as a stage 6 sweep resume, by the
-  human's choice, and finish the jobs that the Fixer's daily limit stopped on a later day.
+  human's choice, and resume the jobs that the Fixer's daily limit stopped as Groq's rolling
+  24-hour window freed requests. The last of the 24 finished the same morning.
 - **Considered:** waiting for the sweep to finish.
 - **Why:** Qwen's limits are separate from `gpt-oss-20b`'s, so only the Fixer's at most 48 calls
   compete with the sweep. That delays the sweep by part of a day and doesn't change its result,
@@ -1341,13 +1342,13 @@ One entry per real decision: what was chosen, what else was considered, and why.
 
 ### The doubled transcripts are reported, not fixed
 
-- **Chosen:** keep `transcriber/v1` and the evidence check as they are. Two transcripts (RF-020,
-  RF-035) copied the table correctly, then added a jumbled second copy with labels and values on
-  separate lines. The stage doc reports it with two proposed cures: a code rule that an image quote
-  must carry a label, and a `transcriber/v2` rule to copy the table once.
+- **Chosen:** keep `transcriber/v1` and the evidence check as they are. Three transcripts
+  (RF-020, RF-035, WM-060) copied the table correctly, then added a jumbled second copy with labels
+  and values on separate lines. The stage doc reports it with two proposed cures: a code rule that
+  an image quote must carry a label, and a `transcriber/v2` rule to copy the table once.
 - **Considered:** changing the prompt or the check now.
-- **Why:** both proposals from those images were right, because their quotes came from the clean
-  lines. But a lone `75 cm` line passes the code check as any field's value, leaving the image
+- **Why:** all three proposals from those images were right, because their quotes came from the
+  clean lines. But a lone `75 cm` line passes the code check as any field's value, leaving the image
   Critic as the only guard. A prompt or rule change needs stage 9's evals to show it helps, and the
   stage's spec says to report without changing the prompts.
 

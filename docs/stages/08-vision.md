@@ -112,37 +112,37 @@ Groq documents tool calls with images only with `tool_choice: "auto"`. A probe o
 
 ## Results
 
-> **Results so far:** 19 of the 24 image jobs. The other 5 (WM-012, WM-018, WM-039, WM-045,
-> WM-060) wait on Groq's daily request limit for the Fixer's model, which the stage 6 sweep shares.
-> The figures below are updated when they finish.
-
-The jobs ran live on 2026-12-30 on the free tier: transcription and image Critic on
+All 24 image jobs ran live on 2026-12-30 on the free tier: transcription and image Critic on
 `groq:qwen/qwen3.8-27b`, Fixer on `groq:openai/gpt-oss-20b`, prompts `transcriber/v1`, `fixer/v2`
 and `image_critic/v1`. The first 3 jobs ran on their own (`--limit 3`) to check the loop end to
-end.
+end. The rest stopped five times, once on a command timeout and four times on Groq's daily
+request limit for the Fixer's model, which the stage 6 sweep shares. Each resume skipped the jobs
+already written.
 
 ### What happened
 
 | Outcome | Jobs | What it means |
 |---|---|---|
-| `proposed` | 13 | A quote from the transcript that passed the check, accepted by the image Critic |
-| `not_found` | 6 | The transcript has no line for the field |
+| `proposed` | 16 | A quote from the transcript that passed the check, accepted by the image Critic |
+| `not_found` | 8 | The transcript has no line for the field |
 | `rejected` | 0 | |
 | `error` | 0 | No failed call, and no `tool_use_failed` |
 
 ```
-Answer key: right 13, wrong 0, missed 0, right not found 6, unkeyed 0, not judged 0
+Answer key: right 16, wrong 0, missed 0, right not found 8, unkeyed 0, not judged 0
 ```
 
-- **Every value printed only in the image was found.** All 13 `missing_image` and `wrong_unit` jobs
-  so far were proposed with the true value, each in one round, with a quote such as `Height 87.5 cm`.
-- **No invented values.** All 6 `missing_nowhere` jobs so far ended `not_found`: DW-001 width,
-  DW-019 noise, DW-028 height, DW-058 place settings, RF-008 total capacity and RF-041 depth.
+- **Every value printed only in the image was found.** All 16 jobs whose value is in the image
+  (8 `missing_image`, 8 `wrong_unit`) were proposed with the true value, each in one round, with
+  a quote such as `Height 87.5 cm`.
+- **No invented values.** All 8 `missing_nowhere` jobs ended `not_found`: DW-001 width,
+  DW-019 noise, DW-028 height, DW-058 place settings, RF-008 total capacity, RF-041 depth,
+  WM-018 capacity and WM-039 depth.
 - **Stage 7's millimetre miss didn't arise:** the images give each value in the field's own unit,
   so the Fixer had nothing to convert.
-- **Two transcripts doubled the table.** For RF-020 and RF-035, Qwen copied the table correctly,
-  then added a second, jumbled reading, with labels and values on separate lines and the title cut
-  in two (`Nordvik Pure Fric` / `dge Freezer`). Both proposals were still right, because their
+- **Three transcripts doubled the table.** For RF-020, RF-035 and WM-060, Qwen copied the table
+  correctly, then added a second, jumbled reading, with labels and values on separate lines and
+  the title cut in two (`Nordvik Pure Fric` / `dge Freezer`). All three proposals were still right, because their
   quotes came from the clean lines. But a lone line such as `75 cm` has no label, so the evidence
   check's last rule can't tell which field it belongs to, and only the image Critic would stand
   between it and a wrong proposal.
@@ -151,25 +151,29 @@ Answer key: right 13, wrong 0, missed 0, right not found 6, unkeyed 0, not judge
 
 ```
 By role       calls  input  output  reasoning  cost
-  critic         13  30496     748          -  $0.0273888
-  fixer          19  13621    1984       1077  $0.00259835
-  vision         19  37221     920          -  $0.0314896
-Total            51  81338    3652          -  $0.06147675
+  critic         16  37536     917          -  $0.0336968
+  fixer          24  17190    2538       1385  $0.003361
+  vision         24  47016    1180          -  $0.034952
+Total            64  101742    4635          -  $0.0720098
 ```
 
-- **$0.061 for 19 jobs**, about 12% of the $0.5227 dry-run ceiling for all 24. The ceiling assumes
+- **$0.072 for 24 jobs**, about 14% of the $0.5227 dry-run ceiling. The ceiling assumes
   two full rounds at the output cap; every job here needed one round.
-- **By outcome:** a `not_found` job cost about $0.0019 (a transcription and a Fixer call), a
-  `proposed` job about $0.0039 (plus the image Critic). That is 15 times stage 7's text job: the
+- **What the file leaves out:** four vision calls (RF-035, WM-012, WM-039, WM-060) and one Fixer
+  call show `cached: true` at $0. Each was paid once, in a run that stopped before the job finished,
+  and a stopped job writes no line. Counting them, the stage spent about $0.079.
+- **By outcome,** counting only jobs whose calls were all paid: a `not_found` job cost about
+  $0.0019 (a transcription and a Fixer call), a `proposed` job about $0.0040 (plus the image
+  Critic). That is 15 times stage 7's text job: the
   image's 2,048 tokens on a model that costs about 5 times as much per input token ($0.80 against
   $0.17 a million).
-- **The vision model is 96% of the cost.** The Fixer, on the text model, is 4%. Transcribing once
+- **The vision model is 95% of the cost.** The Fixer, on the text model, is 5%. Transcribing once
   and quoting with the cheap model is what keeps it there: a vision Fixer would pay for the image
   in every round.
 - **No thinking cost:** Groq reported no reasoning tokens for Qwen, and its replies were 35 to 100
-  tokens. The Fixer's 1,077 reasoning tokens cost less than a tenth of a cent.
-- **Per right proposal:** $0.061 / 13 = $0.0047.
-- **Latency:** a median call took 0.9 s. Each job took about a minute, because the gateway's own
+  tokens. The Fixer's 1,385 reasoning tokens cost less than a tenth of a cent.
+- **Per right proposal:** $0.072 / 16 = $0.0045.
+- **Latency:** a median call took 0.8 s. Each job took about a minute, because the gateway's own
   limit of 8,000 tokens a minute held one of each job's vision calls until the minute had room.
   That keeps the run under Qwen's limit of the same size: no call needed a retry.
 - **Daily limits:** Qwen's 100 requests a day were never the limit. The Fixer's model was, because

@@ -102,7 +102,7 @@ pinned for text-only calls (task 1.4).
   results file is missing (saying to run `feedgap fix FEED` first) or unreadable, or the `vision`
   role can't read images; the header names the vision model and its prompts. Implement it in
   `fix/command.py`. Verify: the tests pass, with fake models.
-- [ ] 4.2 First failing tests: `--images --dry-run` lists the jobs and gives, per model, the most
+- [x] 4.2 First failing tests: `--images --dry-run` lists the jobs and gives, per model, the most
   requests, the free-tier days at `FEEDGAP_RATE_RPD`, and the vision tokens; the cost bound counts
   images at their image tokens; with stage 7's results it lists 24 jobs, at most 72 vision and 48
   fixer requests; it calls no model and writes nothing. Implement it. Verify: the tests pass.

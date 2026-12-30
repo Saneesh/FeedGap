@@ -197,8 +197,8 @@ uv run feedgap runs            # "No runs match." until a run is stored
 uv run feedgap runs --help
 ```
 
-With a live model, start Phoenix in a second terminal, then run a mission. The README's "Trace and
-compare runs" section gives each step:
+With a live model, start Phoenix in a second terminal, then run a mission. The "Trace and compare
+runs" section of [usage.md](../usage.md) gives each step:
 
 ```bash
 uvx --from arize-phoenix phoenix serve

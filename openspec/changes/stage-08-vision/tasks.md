@@ -110,7 +110,7 @@ pinned for text-only calls (task 1.4).
   sources include `image` or a text source; a `missing_nowhere` job that ends `proposed` counts as
   wrong and is listed; the text pass's counts are unchanged. Implement it in `fix/report.py`.
   Verify: the tests pass.
-- [ ] 4.4 First failing tests: `--report` on an image file shows the `vision` role and the prompts
+- [x] 4.4 First failing tests: `--report` on an image file shows the `vision` role and the prompts
   `transcriber/v1`, `fixer/v2` and `image_critic/v1` as rows, and the outcomes by pass. Implement it.
   Verify: the tests pass, and the stage 7 report tests pass unchanged.
 - [ ] 4.5 Try it: with `FEEDGAP_MODEL_VISION=groq:qwen/qwen3.8-27b`, run `feedgap fix

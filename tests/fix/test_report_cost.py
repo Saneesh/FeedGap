@@ -109,3 +109,48 @@ def test_fix_without_a_feed_or_a_report_is_refused() -> None:
 
     assert result.exit_code == 1
     assert "Give a feed" in result.output
+
+
+# The image pass's report (stage 8): the vision role and the three image-job prompts are rows,
+# and the outcomes are given per pass. A text-only file's report is as it was (the test above).
+
+
+def image_job(product_id: str, outcome: str) -> ProposalLine:
+    def made(role: str, prompt_id: str, model: str, cost: str) -> CallLine:
+        return call(role, 1, cost).model_copy(update={"prompt_id": prompt_id, "model": model})
+
+    calls = (
+        made("vision", "transcriber/v1", "groq:qwen/qwen3.8-27b", "0.002"),
+        made("fixer", "fixer/v2", "groq:openai/gpt-oss-20b", "0.0001"),
+        made("critic", "image_critic/v1", "groq:qwen/qwen3.8-27b", "0.002"),
+    )
+    if outcome != "proposed":
+        calls = calls[:2]
+    round_one = RoundLine(number=1, check=None, verdict=None, calls=calls)
+    return job(product_id, "missing", outcome).model_copy(
+        update={"pass_": "image", "rounds": (round_one,)}
+    )
+
+
+def test_an_image_files_report_has_the_vision_role_its_prompts_and_outcomes_by_pass() -> None:
+    report = cost_report((image_job("DW-010", "proposed"), image_job("DW-011", "not_found")))
+
+    assert report[:4] == [
+        "Jobs:     2",
+        "Outcomes: proposed 1, not_found 1, rejected 0, error 0",
+        "  image   proposed 1, not_found 1, rejected 0, error 0",
+        "",
+    ]
+    assert "  vision          2    200      40         10  $0.004" in report
+    for prompt_id in ("transcriber/v1", "fixer/v2", "image_critic/v1"):
+        assert any(row.startswith(f"  {prompt_id}") for row in report), prompt_id
+
+
+def test_a_report_over_both_passes_gives_each_pass_its_outcomes() -> None:
+    report = cost_report((*LINES, image_job("DW-010", "proposed")))
+
+    assert report[1:4] == [
+        "Outcomes: proposed 1, not_found 0, rejected 3, error 0",
+        "  text    proposed 0, not_found 0, rejected 3, error 0",
+        "  image   proposed 1, not_found 0, rejected 0, error 0",
+    ]

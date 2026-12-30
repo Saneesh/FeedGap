@@ -98,21 +98,23 @@ def _stated(entry: KeyEntry, line: ProposalLine) -> bool:
 
 
 def cost_report(lines: Iterable[ProposalLine]) -> list[str]:
-    """The outcomes, and the calls, tokens and cost by role, by prompt and by gap kind.
+    """The outcomes (per pass too, when there are image jobs), and the calls, tokens and cost by
+    role, by prompt and by gap kind.
 
     It reads only the proposals file, so it answers "what did the Critic cost?" or "which gaps
     are expensive?" after a run, with no model call.
     """
     jobs = tuple(lines)
-    counts = {outcome.value: 0 for outcome in Outcome}
-    for job in jobs:
-        counts[job.outcome] = counts.get(job.outcome, 0) + 1
     calls = [(job, call) for job in jobs for each in job.rounds for call in each.calls]
-    report = [
-        f"Jobs:     {len(jobs)}",
-        "Outcomes: " + ", ".join(f"{name} {count}" for name, count in counts.items()),
-        "",
-    ]
+    report = [f"Jobs:     {len(jobs)}", f"Outcomes: {_outcomes(jobs)}"]
+    # A file with image jobs (stage 8) also gives each pass's outcomes; a text-only file's report
+    # is as stage 7 printed it.
+    if any(job.pass_ == "image" for job in jobs):
+        for name in ("text", "image"):
+            of_pass = [job for job in jobs if job.pass_ == name]
+            if of_pass:
+                report.append(f"  {name:<8}{_outcomes(of_pass)}")
+    report.append("")
     groups: tuple[tuple[str, Callable[[ProposalLine, CallLine], str]], ...] = (
         ("By role", lambda job, call: call.role),
         ("By prompt", lambda job, call: call.prompt_id),
@@ -127,6 +129,14 @@ def cost_report(lines: Iterable[ProposalLine]) -> list[str]:
         report += [_row(f"  {name}", grouped[name]) for name in sorted(grouped)]
     report.append(_row("Total", [call for _, call in calls]))
     return report
+
+
+def _outcomes(jobs: Iterable[ProposalLine]) -> str:
+    """Each outcome with its count, every outcome listed even at 0."""
+    counts = {outcome.value: 0 for outcome in Outcome}
+    for job in jobs:
+        counts[job.outcome] = counts.get(job.outcome, 0) + 1
+    return ", ".join(f"{name} {count}" for name, count in counts.items())
 
 
 def _row(label: str, calls: list[CallLine]) -> str:

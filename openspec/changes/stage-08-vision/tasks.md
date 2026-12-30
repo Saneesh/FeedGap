@@ -113,7 +113,7 @@ pinned for text-only calls (task 1.4).
 - [x] 4.4 First failing tests: `--report` on an image file shows the `vision` role and the prompts
   `transcriber/v1`, `fixer/v2` and `image_critic/v1` as rows, and the outcomes by pass. Implement it.
   Verify: the tests pass, and the stage 7 report tests pass unchanged.
-- [ ] 4.5 Try it: with `FEEDGAP_MODEL_VISION=groq:qwen/qwen3.8-27b`, run `feedgap fix
+- [x] 4.5 Try it: with `FEEDGAP_MODEL_VISION=groq:qwen/qwen3.8-27b`, run `feedgap fix
   data/generated/feed.jsonl --images --dry-run` and `feedgap config check`, with no model call, and
   save both outputs in the scratchpad. Run ruff format, ruff check, pyright and pytest. **Stop for
   review (checkpoint 2).**

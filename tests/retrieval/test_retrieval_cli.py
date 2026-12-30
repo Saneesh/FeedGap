@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import click
 import pytest
 from typer.testing import CliRunner
 
@@ -146,7 +147,10 @@ def test_an_invalid_missions_file_fails_naming_it(catalog: Path, tmp_path: Path)
 
 
 def test_help_offers_missions_and_not_queries() -> None:
-    output = runner.invoke(cli.app, ["retrieval", "--help"]).stdout
+    # On GitHub Actions, Rich (which Typer prints help with) colours the help even here, and the
+    # colour codes split "--missions" apart. `click.unstyle` takes them out, so the check is the
+    # same on any machine.
+    output = click.unstyle(runner.invoke(cli.app, ["retrieval", "--help"]).stdout)
 
     assert "--missions" in output
     assert "--queries" not in output

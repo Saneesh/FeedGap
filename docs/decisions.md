@@ -1190,3 +1190,197 @@ One entry per real decision: what was chosen, what else was considered, and why.
   | Budget per job and per run | Per-task and per-tenant spend limits |
 - **Considered:** an extraction service or a labelling platform.
 - **Why:** each is a service for one user. The mapping says what each piece would become.
+
+## Stage 8: Vision and model per role
+
+### Transcribe, then quote
+
+- **Chosen:** the vision model first copies the spec image into text, and the Fixer quotes that
+  text as a fourth source, `image`. The evidence check then runs on the transcript. The human chose
+  this.
+- **Considered:** a vision Fixer that reads the image and quotes it directly; OCR software such as
+  Tesseract.
+- **Why:** stage 7's strongest guarantee is that code checks the quote against its source, and code
+  can't read an image. A transcript gives the check something to read, and keeps the Fixer on the
+  text model: one vision call per image instead of one per Fixer round. A vision Fixer would leave
+  the quote's existence to the Critic. Tesseract is a system dependency and no help with photos.
+
+### The transcription is plain text, and doesn't know the field
+
+- **Chosen:** `transcriber/v1` asks for the image's text as written, one line per table row, with
+  no tool and no mention of the job's field. The reply's text is the transcript; an empty one ends
+  the job `not_found`.
+- **Considered:** a tool returning label and value pairs; asking for only the job's field.
+- **Why:** copying text needs no structure, and one line per row matches the check's rule that an
+  image quote sits in one line. A transcription that knows the field could bend its reading towards
+  an answer, and one transcript serves every field of the product.
+
+### The image Critic sees the image, not the transcript
+
+- **Chosen:** `image_critic/v1` gets the field, the claim and its quote, and the image, on the
+  `vision` role's model. It records its calls under the role `critic`.
+- **Considered:** the stage 7 Critic on the transcript; a Critic that sees both.
+- **Why:** the transcript is what a misread would corrupt, so a fresh reading of the image is the
+  one independent check of the step code can't check. The stage 7 Critic on the transcript would
+  confirm it against itself, and a Critic with both would tend to trust the text. Both vision calls
+  share a model and so can share a blind spot; stage 9 compares a second vision model.
+
+### A forced verdict tool, after a one-request probe
+
+- **Chosen:** the image Critic forces `submit_verdict`, as stage 7's does. A probe of one request on
+  2026-12-30 showed Groq accepts a forced tool with an image (HTTP 200, a correct verdict, $0.00215).
+- **Considered:** `tool_choice: "auto"`, the only form Groq documents with images, with a reply
+  that has no tool call counted as a reject; JSON mode.
+- **Why:** deciding both ways before the probe meant its answer changed one setting, not the
+  design, and the safe failure is the same either way. Forcing the tool means every call gets a
+  verdict. JSON mode would need a new client path and a new kind of replayed reply.
+
+### Image jobs come from the text pass's `not_found` jobs
+
+- **Chosen:** `--images` reads `--text-results` and takes the jobs that ended `not_found`, in file
+  order. The human chose this.
+- **Considered:** every gap job; only the gap kinds whose truth is in images.
+- **Why:** text is about a fifth of the price per call, so text goes first and nothing it settled
+  is paid for twice. A `rejected` text job's miss belongs to stage 9's cure, and giving it to the
+  image would hide it. Choosing gap kinds by where the truth is uses the answer key's knowledge,
+  which a real run doesn't have.
+
+### `fixer/v2` for image jobs, `fixer/v1` kept for text
+
+- **Chosen:** `fixer/v2` is `fixer/v1` with the transcript described as one more source. The tool
+  accepts `source: image` in image jobs only.
+- **Considered:** moving the text pass to `fixer/v2` too.
+- **Why:** a used prompt file is never edited, and stage 7's results were made with `fixer/v1`.
+  Keeping it for text keeps those results reproducible from the response cache.
+
+### Capabilities per model, checked per role
+
+- **Chosen:** `capabilities.json` gains `vision` and `image_tokens`, with `groq:qwen/qwen3.8-27b`
+  listed at 2,048 tokens per image. Building the `vision` role's client on a model without `vision`
+  fails, naming `FEEDGAP_MODEL_VISION`. `feedgap config check` shows it and still exits 0.
+- **Considered:** asking the provider's models API at startup; trusting the setting.
+- **Why:** trusted, a misconfigured run fails at the first job with a provider error. Checked when
+  the client is built, it fails before any call, saying what to change. The file already records
+  what each model accepts. Groq's models API doesn't report vision. The shopper and the text pass
+  need no vision model, so only `--images` refuses.
+
+### Images in the estimate, with text left exactly as it was
+
+- **Chosen:** `estimated_input_tokens` counts each image block as the model's `image_tokens`, and
+  the rest by characters as before. A test pins a text-only shopper call's estimate to its earlier
+  value.
+- **Considered:** raising `FEEDGAP_RUN_BUDGET` for image runs; a tokenizer per model.
+- **Why:** counted by characters, one 30 KB image is about 13,700 tokens against Groq's 2,048. The
+  $0.02 job cap would refuse a job's second vision call, and the limiter would run each call alone.
+  Raising the budget hides the error. The pinned estimate keeps the stage 6 sweep's resumes
+  behaving exactly as before.
+
+### Images in messages as data URLs, and in traces as a reference
+
+- **Chosen:** the image goes in a `HumanMessage` as LangChain's standard image block with a base64
+  data URL. Span attributes write it as `[image <path>, <bytes> bytes, sha256 <hex>]`, and the
+  proposals file records the path.
+- **Considered:** a URL to the image; the data in the spans.
+- **Why:** a URL needs a server for local files. 41 KB of base64 per call would make Phoenix hard
+  to read; the SHA-256 still ties a span to the exact image. The response cache's key keeps the
+  data, so a changed image is a new key.
+
+### One transcription per job, made free by the response cache
+
+- **Chosen:** each image job makes its own transcription call before round 1, reused in round 2. A
+  second job on the same image is a cache hit, recorded as cached.
+- **Considered:** a transcripts file shared by jobs.
+- **Why:** each job's trace and line then hold all their own evidence, and the cache makes repeats
+  free with no new state to keep in step with it.
+
+### A separate image proposals file, at format version 2
+
+- **Chosen:** `data/fixes/image_proposals.jsonl`. Every new line is format version 2 with `pass`;
+  an image line adds `image`, `transcript` and `reason`. Version 1 lines read as `pass: text`.
+  Stage 7's test of the format version was changed from 1 to 2 to match.
+- **Considered:** one file with the pass in the resume key; rewriting stage 7's file to version 2.
+- **Why:** an image job has the same (merchant, product, field) key as its text job. One file per
+  pass keeps resume, the answer-key counts and `--report` working per pass unchanged, and leaves
+  stage 7's file untouched. One file would make each of them filter by pass.
+
+### The answer key and the dry run per pass and per model
+
+- **Chosen:** in the image pass a value counts as stated when the answer key's sources include the
+  image or a text source. The dry run bounds each model separately: on Qwen 1 transcription and 2
+  image Critic calls a job, on the Fixer's model 2 calls, each with its own days, plus the vision
+  tokens. It adds a line saying that a claim from the listing's text moves up to 2 of a job's
+  requests from the vision model to the text Critic's.
+- **Considered:** one total for the run; assigning the Critic calls to whichever model is likelier.
+- **Why:** Groq limits each model separately, so one total would mislead. The spec's 72 and 48
+  assume every Critic call is on Qwen; the extra line keeps the bound true either way without
+  guessing, and the 5 calls a job stay the total.
+
+### `--images` refuses bad text results before any call
+
+- **Chosen:** besides a missing file and a vision model that can't read images, `--images` refuses
+  text results that name products the feed doesn't have, before the first call.
+- **Considered:** skipping such jobs, or failing when the job is reached.
+- **Why:** text results from another feed mean the wrong file was given. Failing early, with the
+  file named, costs nothing; finding out at a job costs the calls before it.
+
+### No reasoning effort, as in stage 7
+
+- **Chosen:** the vision model is called with no reasoning effort.
+- **Considered:** a low effort to keep Qwen's thinking mode cheap.
+- **Why:** a setting needs a measurement behind it. The live run reports reasoning tokens by role,
+  and Groq reported none for Qwen, whose replies were 35 to 100 tokens.
+
+### The live image runs shared the sweep's daily requests
+
+- **Chosen:** run the image jobs on 2026-12-30, the same day as a stage 6 sweep resume, by the
+  human's choice, and finish the jobs that the Fixer's daily limit stopped on a later day.
+- **Considered:** waiting for the sweep to finish.
+- **Why:** Qwen's limits are separate from `gpt-oss-20b`'s, so only the Fixer's at most 48 calls
+  compete with the sweep. That delays the sweep by part of a day and doesn't change its result,
+  while waiting would hold stage 8 for days.
+
+### The doubled transcripts are reported, not fixed
+
+- **Chosen:** keep `transcriber/v1` and the evidence check as they are. Two transcripts (RF-020,
+  RF-035) copied the table correctly, then added a jumbled second copy with labels and values on
+  separate lines. The stage doc reports it with two proposed cures: a code rule that an image quote
+  must carry a label, and a `transcriber/v2` rule to copy the table once.
+- **Considered:** changing the prompt or the check now.
+- **Why:** both proposals from those images were right, because their quotes came from the clean
+  lines. But a lone `75 cm` line passes the code check as any field's value, leaving the image
+  Critic as the only guard. A prompt or rule change needs stage 9's evals to show it helps, and the
+  stage's spec says to report without changing the prompts.
+
+### The ABO realism check moves to stage 9
+
+- **Chosen:** stage 8 reads the generated spec images only. The Amazon Berkeley Objects check, on
+  real listings' text and photos, moves to stage 9's roadmap row. The human chose this.
+- **Considered:** reading ABO photos in stage 8, as the roadmap first said.
+- **Why:** ABO's small photos are 256 px, too small to read, and no source confirms it has
+  appliance listings. A realism check belongs with stage 9's evals, which can measure how the
+  pipeline holds up on real text and photos.
+
+### Where the code lives
+
+- **Chosen:** `fix/vision.py` for the image path, message, transcription and its result; changes in
+  `fix/fixer.py`, `fix/claim.py`, `fix/evidence.py`, `fix/critic.py`, `fix/loop.py`,
+  `fix/proposals.py`, `fix/jobs.py`, `fix/report.py` and `fix/command.py`; `models/clients.py` and
+  `models/images.py`; `gateway/estimate.py`; `telemetry/attributes.py`; and the prompts
+  `transcriber/v1`, `image_critic/v1` and `fixer/v2`.
+- **Considered:** a separate `vision` package with its own loop.
+- **Why:** an image job is a fix job with one more source and a different Critic. Reusing the
+  stage 7 loop keeps one graph, one proposals format and one report.
+
+### Production mapping for vision
+
+- **Chosen:** a table in the stage doc:
+
+  | FeedGap now | Production stand-in |
+  |---|---|
+  | Spec image transcription | Document AI or OCR on product media |
+  | Quote checked against a transcript | Grounding against extracted text spans |
+  | Image Critic on the image | A second model or a human checking the source document |
+  | Capabilities file per model | A model registry with declared capabilities |
+  | Per-role model settings | Model routing by task |
+- **Considered:** naming one vendor's document service.
+- **Why:** the mapping says what each piece would become, not which product to buy.

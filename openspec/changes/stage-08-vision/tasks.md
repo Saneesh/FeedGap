@@ -137,7 +137,7 @@ pinned for text-only calls (task 1.4).
 - [ ] 5.5 Write `docs/stages/08-vision.md`: what the stage adds and why the problem needs each piece,
   the flow (Mermaid), the transcript as evidence, capabilities per role, the live results with cost
   by role and model, the production mapping, Try it, Left out on purpose, and an exercise.
-- [ ] 5.6 Add a "Stage 8: Vision and model per role" section to `docs/decisions.md`, one entry for
+- [x] 5.6 Add a "Stage 8: Vision and model per role" section to `docs/decisions.md`, one entry for
   each design decision, with the alternatives considered.
 - [ ] 5.7 Run ruff format, ruff check, pyright, pytest and `openspec validate stage-08-vision
   --strict`. Summarise the stage and suggest the git tag `stage-08`; the human creates it. **Stop for

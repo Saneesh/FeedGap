@@ -139,7 +139,7 @@ pinned for text-only calls (task 1.4).
   by role and model, the production mapping, Try it, Left out on purpose, and an exercise.
 - [x] 5.6 Add a "Stage 8: Vision and model per role" section to `docs/decisions.md`, one entry for
   each design decision, with the alternatives considered.
-- [ ] 5.7 Run ruff format, ruff check, pyright, pytest and `openspec validate stage-08-vision
+- [x] 5.7 Run ruff format, ruff check, pyright, pytest and `openspec validate stage-08-vision
   --strict`. Summarise the stage and suggest the git tag `stage-08`; the human creates it. **Stop for
   review (checkpoint 3).**
 

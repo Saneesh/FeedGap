@@ -132,7 +132,7 @@ pinned for text-only calls (task 1.4).
   if a daily limit stops it. Verify: every job is in the file, and the summary and the `--report`
   output are saved in the scratchpad. Report the wrong proposals one by one, and each
   `missing_nowhere` job's outcome, without changing the prompts.
-- [ ] 5.4 Update `docs/ROADMAP.md`: stage 8 reads spec images; the Amazon Berkeley Objects realism
+- [x] 5.4 Update `docs/ROADMAP.md`: stage 8 reads spec images; the Amazon Berkeley Objects realism
   check (text and photos) moves to stage 9's row. Verify: the stages table reads that way.
 - [ ] 5.5 Write `docs/stages/08-vision.md`: what the stage adds and why the problem needs each piece,
   the flow (Mermaid), the transcript as evidence, capabilities per role, the live results with cost
